@@ -7,10 +7,12 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from soluna.cognition.prompt_builder import build_system_prompt, format_elapsed_time
 from soluna.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
+from soluna.engine.comfyui import ComfyUIClient
 from soluna.identity.store import Identity, IdentityStore
 from soluna.memory.episodic import (
     ConversationTurn,
@@ -63,6 +65,18 @@ THINKER_SUBCONSCIOUS_ADDENDUM = (
 
 _ESCALATE_PATTERN = re.compile(r"^\s*\[ESCALATE(?::\s*(.*?))?\]\s*$", re.IGNORECASE | re.DOTALL)
 _SUBCONSCIOUS_PATTERN = re.compile(r"\[SUBCONSCIOUS:\s*(.+?)\]", re.IGNORECASE)
+_GENERATE_IMAGE_PATTERN = re.compile(r"\[GENERATE_IMAGE:\s*(.+?)\]", re.IGNORECASE | re.DOTALL)
+_EDIT_IMAGE_PATTERN = re.compile(r"\[EDIT_IMAGE:\s*(.+?)\]", re.IGNORECASE | re.DOTALL)
+
+IMAGE_CAPABILITY_ADDENDUM = (
+    "\n\n## Local Image Generation & Photo Editing (Active Capability)\n"
+    "You have a local ComfyUI image engine wired in. "
+    "Whenever the Creator asks you to create/draw/generate an image, write a brief natural reply and include "
+    "a line in the exact format: [GENERATE_IMAGE: detailed visual description prompt]. "
+    "Whenever the Creator attaches a photo and asks you to alter/edit it, include a line in the exact format: "
+    "[EDIT_IMAGE: detailed description of the edited photo]. "
+    "Write rich, concrete visual prompts (subject, lighting, style, composition) inside the tag."
+)
 
 
 @dataclass(frozen=True)
@@ -108,6 +122,8 @@ class CognitionCore:
         subconscious_adapter: ModelAdapter | None = None,
         motivation_store: MotivationStore | None = None,
         shared_observer: SharedFolderObserver | None = None,
+        image_client: ComfyUIClient | None = None,
+        generated_dir: Path | None = None,
         working_memory_limit: int = 24,
         prior_summary_limit: int = 5,
     ) -> None:
@@ -119,6 +135,8 @@ class CognitionCore:
         self.personality_store = personality_store
         self.motivation_store = motivation_store or MotivationStore(memory_store.db_path)
         self.shared_observer = shared_observer
+        self.image_client = image_client
+        self.generated_dir = generated_dir or (memory_store.db_path.parent / "generated")
         self.working_memory_limit = working_memory_limit
         self.subconscious_queue: list[str] = []
 
@@ -194,7 +212,7 @@ class CognitionCore:
         recalled_turns: list[ConversationTurn] | None = None,
     ) -> str:
         """Render the exact system prompt used for the current state."""
-        return build_system_prompt(
+        prompt = build_system_prompt(
             identity=self.identity,
             provider=self.adapter.provider_name,
             model=self.adapter.model_name,
@@ -212,6 +230,55 @@ class CognitionCore:
                 self.shared_observer.scan_text_files() if self.shared_observer else None
             ),
         )
+        if self.image_client is not None:
+            prompt += IMAGE_CAPABILITY_ADDENDUM
+        return prompt
+
+    def process_image_tags(
+        self,
+        response_text: str,
+        attached_image: Path | None = None,
+    ) -> tuple[str, Path | None]:
+        """If response contains [GENERATE_IMAGE: ...] or [EDIT_IMAGE: ...], run ComfyUI with VRAM handoff."""
+        if self.image_client is None:
+            return response_text, None
+
+        edit_match = _EDIT_IMAGE_PATTERN.search(response_text)
+        gen_match = _GENERATE_IMAGE_PATTERN.search(response_text)
+        if not edit_match and not gen_match:
+            return response_text, None
+
+        # Free Ollama VRAM before handing GPU to ComfyUI.
+        self._unload_adapters()
+
+        if edit_match and attached_image is not None and attached_image.exists():
+            prompt = edit_match.group(1).strip()
+            image_path = self.image_client.edit_image(
+                source_image_path=attached_image,
+                prompt=prompt,
+                output_dir=self.generated_dir,
+            )
+            cleaned = _EDIT_IMAGE_PATTERN.sub("", response_text).strip()
+            return cleaned, image_path
+
+        match = gen_match or edit_match
+        assert match is not None
+        prompt = match.group(1).strip()
+        image_path = self.image_client.generate_image(
+            prompt=prompt,
+            output_dir=self.generated_dir,
+        )
+        cleaned = _GENERATE_IMAGE_PATTERN.sub("", _EDIT_IMAGE_PATTERN.sub("", response_text)).strip()
+        return cleaned, image_path
+
+    def _unload_adapters(self) -> None:
+        seen: set[int] = set()
+        for adapter in (self.adapter, self.thinker_adapter, self.subconscious_adapter):
+            if adapter is not None and id(adapter) not in seen:
+                seen.add(id(adapter))
+                unload_fn = getattr(adapter, "unload", None)
+                if callable(unload_fn):
+                    unload_fn()
 
     def respond(
         self,

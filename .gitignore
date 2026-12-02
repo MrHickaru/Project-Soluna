@@ -9,6 +9,7 @@ data/*.db-shm
 data/identity.json
 data/personality.json
 data/shared/
+data/generated/
 backups/
 
 # Python artifacts

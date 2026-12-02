@@ -6,12 +6,13 @@ import json
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, scrolledtext, simpledialog
+from tkinter import filedialog, messagebox, scrolledtext, simpledialog
 
 from soluna import __stage__, __stage_label__, __version__
 from soluna.cognition.core import CognitionCore
 from soluna.config import SolunaConfig, load_config
 from soluna.engine.base import EngineError
+from soluna.engine.comfyui import ComfyUIClient
 from soluna.engine.factory import create_tiered_adapters
 from soluna.engine.ollama import ensure_ollama_running
 from soluna.identity.store import IdentityStore
@@ -37,6 +38,8 @@ class GenesisGUI:
         self.core = core
         self.config = config
         self._busy = False
+        self._attached_image: Path | None = None
+        self._tk_images: list[tk.PhotoImage] = []
 
         self.root = tk.Tk()
         self.root.title(f"Project Soluna v{__version__} — {core.identity.display_name}")
@@ -99,9 +102,49 @@ class GenesisGUI:
         self.chat_box.tag_config("assistant", foreground=ACCENT, font=("Segoe UI", 11, "bold"))
         self.chat_box.tag_config("system", foreground=FG_MUTED, font=("Segoe UI", 9, "italic"))
 
+        # Attachment indicator row (hidden until an image is attached)
+        self.attach_bar = tk.Frame(chat_frame, bg=BG_DARK)
+        self.attach_label = tk.Label(
+            self.attach_bar,
+            text="",
+            bg=BG_DARK,
+            fg=ACCENT_USER,
+            font=("Segoe UI", 9),
+        )
+        self.attach_label.pack(side=tk.LEFT)
+        self.attach_clear_btn = tk.Button(
+            self.attach_bar,
+            text="×",
+            command=self._clear_attachment,
+            bg=BG_DARK,
+            fg=FG_MUTED,
+            activebackground=BG_DARK,
+            activeforeground=FG_TEXT,
+            relief=tk.FLAT,
+            font=("Segoe UI", 9, "bold"),
+            cursor="hand2",
+        )
+        self.attach_clear_btn.pack(side=tk.LEFT, padx=(4, 0))
+
         # Input Row
         input_row = tk.Frame(chat_frame, bg=BG_DARK, pady=8)
         input_row.pack(fill=tk.X)
+
+        self.attach_btn = tk.Button(
+            input_row,
+            text="+",
+            command=self._pick_image,
+            bg=BG_INPUT,
+            fg=FG_TEXT,
+            activebackground="#32364a",
+            activeforeground="#ffffff",
+            relief=tk.FLAT,
+            font=("Segoe UI", 12, "bold"),
+            padx=12,
+            pady=4,
+            cursor="hand2",
+        )
+        self.attach_btn.pack(side=tk.LEFT, padx=(0, 8))
 
         self.entry = tk.Entry(
             input_row,
@@ -145,6 +188,41 @@ class GenesisGUI:
         self.chat_box.see(tk.END)
         self.chat_box.configure(state=tk.DISABLED)
 
+    def _pick_image(self) -> None:
+        if self._busy:
+            return
+        selected = filedialog.askopenfilename(
+            title="Attach an image to alter",
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.webp"), ("All files", "*.*")],
+            parent=self.root,
+        )
+        if selected:
+            self._attached_image = Path(selected)
+            self.attach_label.configure(text=f"Attached photo: {self._attached_image.name}")
+            self.attach_bar.pack(fill=tk.X, before=self.entry.master)
+
+    def _clear_attachment(self) -> None:
+        self._attached_image = None
+        self.attach_bar.pack_forget()
+
+    def _embed_image(self, image_path: Path) -> None:
+        """Display a generated/edited PNG inline in the chat window."""
+        try:
+            img = tk.PhotoImage(file=str(image_path))
+            # Downscale large images so they fit comfortably in chat.
+            max_w = 420
+            if img.width() > max_w:
+                factor = max(2, img.width() // max_w)
+                img = img.subsample(factor, factor)
+            self._tk_images.append(img)
+            self.chat_box.configure(state=tk.NORMAL)
+            self.chat_box.image_create(tk.END, image=img)
+            self.chat_box.insert(tk.END, f"\n[Saved to {image_path}]\n\n", "system")
+            self.chat_box.see(tk.END)
+            self.chat_box.configure(state=tk.DISABLED)
+        except Exception:  # noqa: BLE001
+            self._append_system(f"[Image saved to {image_path}]")
+
     def _on_send(self) -> None:
         if self._busy:
             return
@@ -152,10 +230,17 @@ class GenesisGUI:
         if not text:
             return
 
+        attached = self._attached_image
+        self._clear_attachment()
         self.entry.delete(0, tk.END)
-        self._append_text("You", text, "user")
+        user_display = f"{text}\n[Attached: {attached.name}]" if attached else text
+        self._append_text("You", user_display, "user")
         self._set_busy(True, "Thinking...")
         self._stream_header_written = False
+
+        prompt_for_model = (
+            f"{text}\n\n[Creator attached photo: {attached.name}]" if attached else text
+        )
 
         def on_chunk(chunk: str) -> None:
             self.root.after(0, self._append_stream_chunk, chunk)
@@ -163,13 +248,23 @@ class GenesisGUI:
         def worker() -> None:
             try:
                 response = self.core.respond_stream(
-                    text,
+                    prompt_for_model,
                     on_chunk=on_chunk,
                     temperature=self.config.temperature,
                 )
-                self.root.after(0, self._handle_stream_done, response.text, None)
+                generated_img: Path | None = None
+                img_error: str | None = None
+                if self.core.image_client is not None:
+                    try:
+                        _, generated_img = self.core.process_image_tags(
+                            response.text,
+                            attached_image=attached,
+                        )
+                    except Exception as img_exc:  # noqa: BLE001
+                        img_error = str(img_exc)
+                self.root.after(0, self._handle_stream_done, response.text, generated_img, img_error, None)
             except Exception as exc:  # noqa: BLE001
-                self.root.after(0, self._handle_stream_done, None, str(exc))
+                self.root.after(0, self._handle_stream_done, None, None, None, str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -185,6 +280,8 @@ class GenesisGUI:
     def _handle_stream_done(
         self,
         reply_text: str | None,
+        generated_img: Path | None,
+        img_error: str | None,
         error_text: str | None,
     ) -> None:
         self._set_busy(False)
@@ -198,6 +295,10 @@ class GenesisGUI:
             self.chat_box.configure(state=tk.DISABLED)
         elif reply_text is not None:
             self._append_text(self.core.identity.display_name, reply_text, "assistant")
+        if generated_img is not None:
+            self._embed_image(generated_img)
+        if img_error:
+            self._append_system(f"[Image Engine] {img_error}")
 
     def _set_busy(self, busy: bool, status_note: str | None = None) -> None:
         self._busy = busy
@@ -409,6 +510,10 @@ def run_gui(project_root: Path | None = None) -> int:
     if config.provider == "ollama":
         ensure_ollama_running(config.ollama_base_url)
 
+    comfy_client = ComfyUIClient(
+        base_url=config.comfyui_base_url,
+        checkpoint=config.comfyui_checkpoint,
+    )
     core = CognitionCore(
         identity_store=IdentityStore(config.identity_path),
         memory_store=EpisodicMemoryStore(config.memory_db_path),
@@ -417,6 +522,8 @@ def run_gui(project_root: Path | None = None) -> int:
         subconscious_adapter=subconscious_adapter,
         personality_store=PersonalityStore(config.personality_path),
         shared_observer=SharedFolderObserver(config.data_dir / "shared"),
+        image_client=comfy_client if comfy_client.is_reachable() else None,
+        generated_dir=config.data_dir / "generated",
     )
     app = GenesisGUI(core=core, config=config)
     return app.run()

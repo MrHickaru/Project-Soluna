@@ -25,6 +25,8 @@ class SolunaConfig:
     personality_path: Path | None = None
     thinker_model: str | None = None
     subconscious_model: str | None = None
+    comfyui_base_url: str = "http://localhost:8188"
+    comfyui_checkpoint: str | None = None
     ollama_num_ctx: int = 8192
     ollama_think: bool | None = None
     temperature: float = 0.7
@@ -100,6 +102,8 @@ def load_config(project_root: Path | None = None) -> SolunaConfig:
         openai_api_key=get("OPENAI_API_KEY"),
         openai_base_url=(get("OPENAI_BASE_URL", "https://api.openai.com/v1") or "").rstrip("/"),
         ollama_base_url=(get("OLLAMA_BASE_URL", "http://localhost:11434") or "").rstrip("/"),
+        comfyui_base_url=(get("COMFYUI_BASE_URL", "http://localhost:8188") or "").rstrip("/"),
+        comfyui_checkpoint=(get("COMFYUI_CHECKPOINT") or "").strip() or None,
         ollama_num_ctx=ollama_num_ctx,
         ollama_think=ollama_think,
     )
