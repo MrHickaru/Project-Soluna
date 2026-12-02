@@ -12,7 +12,7 @@ from soluna import __stage__, __stage_label__, __version__
 from soluna.cognition.core import CognitionCore
 from soluna.config import SolunaConfig, load_config
 from soluna.engine.base import EngineError
-from soluna.engine.comfyui import ComfyUIClient
+from soluna.engine.comfyui import ComfyUIClient, ensure_comfyui_running
 from soluna.engine.factory import create_tiered_adapters
 from soluna.engine.ollama import ensure_ollama_running
 from soluna.identity.store import IdentityStore
@@ -510,6 +510,7 @@ def run_gui(project_root: Path | None = None) -> int:
     if config.provider == "ollama":
         ensure_ollama_running(config.ollama_base_url)
 
+    ensure_comfyui_running(config.comfyui_base_url)
     comfy_client = ComfyUIClient(
         base_url=config.comfyui_base_url,
         checkpoint=config.comfyui_checkpoint,

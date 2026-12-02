@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import random
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -15,6 +17,40 @@ from pathlib import Path
 from typing import Any
 
 from soluna.engine.base import EngineError
+
+
+def ensure_comfyui_running(
+    base_url: str = "http://localhost:8188",
+    comfyui_dir: Path | None = None,
+) -> bool:
+    """Start local ComfyUI silently in the background if installed and not already running."""
+    client = ComfyUIClient(base_url=base_url)
+    if client.is_reachable(timeout=1.5):
+        return True
+
+    if "localhost" not in base_url and "127.0.0.1" not in base_url:
+        return False
+
+    install_dir = comfyui_dir or (Path.home() / "ComfyUI")
+    main_py = install_dir / "main.py"
+    venv_python = install_dir / ".venv" / "Scripts" / "python.exe"
+    if not main_py.exists() or not venv_python.exists():
+        return False
+
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        [str(venv_python), str(main_py), "--listen", "127.0.0.1", "--port", "8188"],
+        cwd=str(install_dir),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=creation_flags,
+    )
+
+    for _ in range(30):
+        time.sleep(0.5)
+        if client.is_reachable(timeout=1.5):
+            return True
+    return False
 
 
 class ComfyUIClient:
