@@ -5,23 +5,33 @@ from __future__ import annotations
 from datetime import datetime
 
 from soluna.identity.store import Identity
-from soluna.memory.episodic import ConversationTurn, SemanticFact, SessionSummary
+from soluna.memory.episodic import (
+    ConversationTurn,
+    FeedbackRecord,
+    Perspective,
+    SemanticFact,
+    SessionSummary,
+)
+from soluna.motivation.store import OpenQuestion
+from soluna.perception.shared_folder import SharedFileSnippet
 from soluna.personality.store import Personality
 
 
 IMPLEMENTED_CAPABILITIES = (
-    "Text-based conversation through a local terminal or desktop GUI.",
+    "Text-based conversation through a local terminal or desktop GUI with streaming replies.",
     "Awareness of the current local date, time, and how long ago you last spoke with your creator.",
     "Reading your foundational identity and persistent personality traits/preferences/interests from disk.",
     "Recording every turn of the active conversation session into your local database.",
-    "Recalling summaries of past sessions and structured long-term facts learned across conversations.",
-    "Post-session reflection that extracts factual memories, emerging interests, and communication preferences.",
+    "Searching and recalling relevant past conversation exchanges (FTS5) as well as session summaries and long-term facts.",
+    "Dual-mode local reasoning (fast conversational mode and deep thinking mode) on your local model.",
+    "Tracking open questions and follow-ups across sessions.",
+    "Read-only perception of plain-text files explicitly placed in data/shared/ by your creator.",
+    "Post-session reflection that extracts factual memories, tentative perspectives, creator feedback, open questions, and preferences.",
 )
 
 UNIMPLEMENTED_CAPABILITIES = (
-    "Voice hearing or speech (planned for Phase 4).",
-    "Seeing the computer screen, browsing files, or taking actions on the computer (planned for Phase 5).",
-    "Autonomous background goals, self-initiated conversations, or modifying your own code (planned for Phase 6).",
+    "Seeing the computer screen, browsing arbitrary folders outside data/shared/, or taking actions on the computer.",
+    "Autonomous background loops when closed, or modifying your own code.",
 )
 
 
@@ -102,6 +112,11 @@ def build_system_prompt(
     unsummarized_prior_turns: list[ConversationTurn] | None = None,
     personality: Personality | None = None,
     semantic_facts: list[SemanticFact] | None = None,
+    recalled_turns: list[ConversationTurn] | None = None,
+    perspectives: list[Perspective] | None = None,
+    feedback_items: list[FeedbackRecord] | None = None,
+    open_questions: list[OpenQuestion] | None = None,
+    shared_files: list[SharedFileSnippet] | None = None,
 ) -> str:
     """Assemble an honest, inspectable system prompt grounded in real state."""
     current_dt = now or datetime.now().astimezone()
@@ -138,6 +153,55 @@ def build_system_prompt(
     else:
         facts_block = "No long-term facts stored yet."
 
+    extra_memory_sections = ""
+    if recalled_turns:
+        recalled_lines = []
+        for turn in recalled_turns:
+            speaker = "Creator" if turn.role == "user" else "You"
+            recalled_lines.append(f"- [{turn.created_at}] {speaker}: {turn.content}")
+        extra_memory_sections += (
+            "\n=== RELEVANT RECALLED EXCHANGES (SEARCHED FROM PAST SESSIONS) ===\n"
+            + "\n".join(recalled_lines)
+            + "\n"
+        )
+
+    if perspectives or feedback_items:
+        pf_lines: list[str] = []
+        if perspectives:
+            pf_lines.append("Tentative perspectives (revisit and refine over time):")
+            for p in perspectives:
+                pf_lines.append(f"- {p.topic} (confidence {p.confidence:.2f}): {p.view}")
+        if feedback_items:
+            pf_lines.append("Creator feedback to keep in mind:")
+            for fb in feedback_items:
+                pf_lines.append(f"- [{fb.category}] {fb.note}")
+        extra_memory_sections += (
+            "\n=== PERSPECTIVES & FEEDBACK LEARNED ===\n"
+            + "\n".join(pf_lines)
+            + "\n"
+        )
+
+    if open_questions:
+        q_lines = [
+            f"- {q.question}" + (f" ({q.context})" if q.context else "")
+            for q in open_questions
+        ]
+        extra_memory_sections += (
+            "\n=== OPEN QUESTIONS & CURIOSITY (FOLLOW-UPS FROM PRIOR SESSIONS) ===\n"
+            + "\n".join(q_lines)
+            + "\n"
+        )
+
+    if shared_files:
+        f_lines: list[str] = []
+        for sf in shared_files:
+            f_lines.append(f"--- File: data/shared/{sf.relative_path} ({sf.size_bytes} bytes) ---\n{sf.content}")
+        extra_memory_sections += (
+            "\n=== SHARED FILES (READ-ONLY PERCEPTION OF data/shared/) ===\n"
+            + "\n".join(f_lines)
+            + "\n"
+        )
+
     return (
         "=== IDENTITY ===\n"
         f"Entity ID: {identity.entity_id}\n"
@@ -161,6 +225,7 @@ def build_system_prompt(
         "\n"
         "=== LONG-TERM STRUCTURED MEMORY (FACTS) ===\n"
         f"{facts_block}\n"
+        f"{extra_memory_sections}"
         "\n"
         "=== CONTINUITY ACROSS SESSIONS (EPISODIC MEMORY) ===\n"
         f"{continuity_block}\n"
@@ -175,5 +240,9 @@ def build_system_prompt(
         "=== INTERACTION GUIDANCE ===\n"
         "Speak plainly, thoughtfully, and honestly, letting your real trait weights and preferences guide your tone. "
         "Do not perform artificial emotion, sycophancy, or abilities that are not yet implemented. "
+        "NEVER use generic AI assistant filler or customer-service sign-offs (e.g., 'I'm here to help!', "
+        "'I'm here to chat, explore, and learn together!', 'Feel free to ask!', 'Let me know what you'd like to explore!', "
+        "or 'How can I assist you today?'). "
+        "Keep replies grounded, natural, and direct—like a real person talking to someone they know, not a chatbot.\n"
         f"Respond directly to your creator from your real current state at Stage {identity.developmental_stage}."
     )

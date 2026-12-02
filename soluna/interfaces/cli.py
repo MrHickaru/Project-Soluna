@@ -11,7 +11,7 @@ from soluna import __stage__, __stage_label__, __version__
 from soluna.cognition.core import CognitionCore
 from soluna.config import SolunaConfig, load_config
 from soluna.engine.base import EngineError
-from soluna.engine.factory import create_adapter
+from soluna.engine.factory import create_adapter, create_tiered_adapters
 from soluna.engine.ollama import ensure_ollama_running
 from soluna.identity.store import IdentityStore
 from soluna.memory.episodic import EpisodicMemoryStore
@@ -179,13 +179,13 @@ def run_cli(project_root: Path | None = None) -> int:
     config = load_config(root)
 
     try:
-        adapter = create_adapter(config)
+        adapter, thinker_adapter, subconscious_adapter = create_tiered_adapters(config)
     except EngineError as exc:
         if config.provider == "gemini" and not config.gemini_api_key:
             if prompt_first_time_setup(config.project_root):
                 config = load_config(config.project_root)
                 try:
-                    adapter = create_adapter(config)
+                    adapter, thinker_adapter, subconscious_adapter = create_tiered_adapters(config)
                 except EngineError as retry_exc:
                     print(f"\n[Setup Error] {retry_exc}\n")
                     return 1
@@ -208,6 +208,8 @@ def run_cli(project_root: Path | None = None) -> int:
         identity_store=identity_store,
         memory_store=memory_store,
         adapter=adapter,
+        thinker_adapter=thinker_adapter,
+        subconscious_adapter=subconscious_adapter,
         personality_store=personality_store,
     )
 

@@ -2,10 +2,13 @@
 .env*
 !.env.example
 
-# Personal conversation database & backups (backed up separately via scripts/backup.ps1)
+# Personal conversation database, live state, shared files & backups (backed up separately via scripts/backup.ps1)
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/identity.json
+data/personality.json
+data/shared/
 backups/
 
 # Python artifacts

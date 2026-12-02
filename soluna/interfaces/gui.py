@@ -12,11 +12,12 @@ from soluna import __stage__, __stage_label__, __version__
 from soluna.cognition.core import CognitionCore
 from soluna.config import SolunaConfig, load_config
 from soluna.engine.base import EngineError
-from soluna.engine.factory import create_adapter
+from soluna.engine.factory import create_tiered_adapters
 from soluna.engine.ollama import ensure_ollama_running
 from soluna.identity.store import IdentityStore
 from soluna.interfaces.cli import create_data_backup
 from soluna.memory.episodic import EpisodicMemoryStore
+from soluna.perception.shared_folder import SharedFolderObserver
 from soluna.personality.store import PersonalityStore
 
 
@@ -74,12 +75,12 @@ class GenesisGUI:
         )
         self.status_label.pack(side=tk.RIGHT)
 
-        # Main Body (Chat Left + Controls Right)
+        # Main Body (Chat Interface)
         body = tk.Frame(self.root, bg=BG_DARK)
         body.pack(fill=tk.BOTH, expand=True, padx=12, pady=10)
 
         chat_frame = tk.Frame(body, bg=BG_DARK)
-        chat_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        chat_frame.pack(fill=tk.BOTH, expand=True)
 
         self.chat_box = scrolledtext.ScrolledText(
             chat_frame,
@@ -130,55 +131,6 @@ class GenesisGUI:
         )
         self.send_btn.pack(side=tk.RIGHT)
 
-        # Right Sidebar
-        sidebar = tk.Frame(body, bg=BG_PANEL, width=190, padx=10, pady=10)
-        sidebar.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
-        sidebar.pack_propagate(False)
-
-        tk.Label(
-            sidebar,
-            text="Inspect & Shape",
-            bg=BG_PANEL,
-            fg=FG_MUTED,
-            font=("Segoe UI", 10, "bold"),
-        ).pack(anchor=tk.W, pady=(0, 8))
-
-        buttons = [
-            ("Set Name", self._open_set_name),
-            ("Personality", self._open_personality),
-            ("Long-Term Facts", self._open_facts),
-            ("Past Sessions", self._open_history),
-            ("System Prompt", self._open_prompt),
-            ("Backup Data", self._do_backup),
-        ]
-        for label, handler in buttons:
-            btn = tk.Button(
-                sidebar,
-                text=label,
-                command=handler,
-                bg=BG_INPUT,
-                fg=FG_TEXT,
-                activebackground="#32364a",
-                activeforeground="#ffffff",
-                relief=tk.FLAT,
-                font=("Segoe UI", 10),
-                anchor=tk.W,
-                padx=10,
-                pady=7,
-                cursor="hand2",
-            )
-            btn.pack(fill=tk.X, pady=3)
-
-        self.footer_label = tk.Label(
-            sidebar,
-            text="Closing saves a\nreflection & summary.",
-            bg=BG_PANEL,
-            fg=FG_MUTED,
-            font=("Segoe UI", 8),
-            justify=tk.LEFT,
-        )
-        self.footer_label.pack(side=tk.BOTTOM, anchor=tk.W, pady=(8, 0))
-
     def _append_text(self, prefix: str, body: str, tag: str) -> None:
         self.chat_box.configure(state=tk.NORMAL)
         if prefix:
@@ -203,20 +155,47 @@ class GenesisGUI:
         self.entry.delete(0, tk.END)
         self._append_text("You", text, "user")
         self._set_busy(True, "Thinking...")
+        self._stream_header_written = False
+
+        def on_chunk(chunk: str) -> None:
+            self.root.after(0, self._append_stream_chunk, chunk)
 
         def worker() -> None:
             try:
-                response = self.core.respond(text, temperature=self.config.temperature)
-                self.root.after(0, self._handle_reply, response.text, None)
+                response = self.core.respond_stream(
+                    text,
+                    on_chunk=on_chunk,
+                    temperature=self.config.temperature,
+                )
+                self.root.after(0, self._handle_stream_done, response.text, None)
             except Exception as exc:  # noqa: BLE001
-                self.root.after(0, self._handle_reply, None, str(exc))
+                self.root.after(0, self._handle_stream_done, None, str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _handle_reply(self, reply_text: str | None, error_text: str | None) -> None:
+    def _append_stream_chunk(self, chunk: str) -> None:
+        self.chat_box.configure(state=tk.NORMAL)
+        if not self._stream_header_written:
+            self.chat_box.insert(tk.END, f"{self.core.identity.display_name}\n", "assistant")
+            self._stream_header_written = True
+        self.chat_box.insert(tk.END, chunk)
+        self.chat_box.see(tk.END)
+        self.chat_box.configure(state=tk.DISABLED)
+
+    def _handle_stream_done(
+        self,
+        reply_text: str | None,
+        error_text: str | None,
+    ) -> None:
         self._set_busy(False)
         if error_text:
             self._append_system(f"[Engine Error] {error_text}")
+            return
+        if self._stream_header_written:
+            self.chat_box.configure(state=tk.NORMAL)
+            self.chat_box.insert(tk.END, "\n\n")
+            self.chat_box.see(tk.END)
+            self.chat_box.configure(state=tk.DISABLED)
         elif reply_text is not None:
             self._append_text(self.core.identity.display_name, reply_text, "assistant")
 
@@ -369,6 +348,29 @@ class GenesisGUI:
         box.insert(tk.END, content)
         box.configure(state=tk.DISABLED)
 
+    def _run_subconscious(self) -> None:
+        if self._busy:
+            return
+        self._set_busy(True, "Running subconscious reflection...")
+
+        def worker() -> None:
+            try:
+                result = self.core.reflect_on_session()
+                msg = (
+                    f"Subconscious reflection complete: "
+                    f"{result.facts_added} fact(s), {result.interests_added} interest(s), "
+                    f"{result.preferences_added} preference(s) learned."
+                )
+                self.root.after(0, self._finish_subconscious, msg)
+            except Exception as exc:  # noqa: BLE001
+                self.root.after(0, self._finish_subconscious, f"[Subconscious Error] {exc}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_subconscious(self, message: str) -> None:
+        self._set_busy(False)
+        self._append_system(message)
+
     def _do_backup(self) -> None:
         backup_path = create_data_backup(self.config.data_dir, self.config.backups_dir)
         messagebox.showinfo("Backup Created", f"Backup saved to:\n{backup_path}", parent=self.root)
@@ -376,13 +378,16 @@ class GenesisGUI:
     def _on_close(self) -> None:
         if self._busy:
             return
-        if self.core.session_turns():
-            self._set_busy(True, "Saving reflection & summary...")
-            self.root.update_idletasks()
-            self.core.reflect_and_close()
-        else:
-            self.core.close()
+        self._busy = True
+        # Hide & close the window immediately so exit feels instant;
+        # finish reflection + VRAM unload quietly in a background thread.
+        self.root.withdraw()
         self.root.destroy()
+
+        if self.core.session_turns():
+            threading.Thread(target=self.core.reflect_and_close, daemon=False).start()
+        else:
+            threading.Thread(target=self.core.close, daemon=False).start()
 
     def run(self) -> int:
         self.root.mainloop()
@@ -393,7 +398,7 @@ def run_gui(project_root: Path | None = None) -> int:
     """Initialize CognitionCore and launch the desktop GUI."""
     config = load_config(project_root)
     try:
-        adapter = create_adapter(config)
+        adapter, thinker_adapter, subconscious_adapter = create_tiered_adapters(config)
     except EngineError as exc:
         root = tk.Tk()
         root.withdraw()
@@ -408,7 +413,10 @@ def run_gui(project_root: Path | None = None) -> int:
         identity_store=IdentityStore(config.identity_path),
         memory_store=EpisodicMemoryStore(config.memory_db_path),
         adapter=adapter,
+        thinker_adapter=thinker_adapter,
+        subconscious_adapter=subconscious_adapter,
         personality_store=PersonalityStore(config.personality_path),
+        shared_observer=SharedFolderObserver(config.data_dir / "shared"),
     )
     app = GenesisGUI(core=core, config=config)
     return app.run()

@@ -23,6 +23,8 @@ class SolunaConfig:
     openai_base_url: str
     ollama_base_url: str
     personality_path: Path | None = None
+    thinker_model: str | None = None
+    subconscious_model: str | None = None
     ollama_num_ctx: int = 8192
     ollama_think: bool | None = None
     temperature: float = 0.7
@@ -65,6 +67,8 @@ def load_config(project_root: Path | None = None) -> SolunaConfig:
         "ollama": "qwen3:8b",
     }
     model = (get("SOLUNA_MODEL") or default_models.get(provider, "gemini-3.8-flash")).strip()
+    thinker_model = (get("SOLUNA_THINKER_MODEL") or "").strip() or None
+    subconscious_model = (get("SOLUNA_SUBCONSCIOUS_MODEL") or "").strip() or None
 
     raw_num_ctx = get("OLLAMA_NUM_CTX", "8192") or "8192"
     try:
@@ -90,6 +94,8 @@ def load_config(project_root: Path | None = None) -> SolunaConfig:
         backups_dir=root / "backups",
         provider=provider,
         model=model,
+        thinker_model=thinker_model,
+        subconscious_model=subconscious_model,
         gemini_api_key=get("GEMINI_API_KEY"),
         openai_api_key=get("OPENAI_API_KEY"),
         openai_base_url=(get("OPENAI_BASE_URL", "https://api.openai.com/v1") or "").rstrip("/"),

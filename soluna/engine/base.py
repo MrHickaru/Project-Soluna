@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 
@@ -41,3 +42,17 @@ class ModelAdapter(ABC):
         temperature: float = 0.7,
     ) -> EngineResponse:
         """Generate a response from the underlying language model."""
+
+    def generate_stream(
+        self,
+        system_prompt: str,
+        messages: list[ChatMessage],
+        temperature: float = 0.7,
+    ) -> Iterator[str]:
+        """Yield text chunks as they arrive. Defaults to yielding the full response at once."""
+        response = self.generate(
+            system_prompt=system_prompt,
+            messages=messages,
+            temperature=temperature,
+        )
+        yield response.text

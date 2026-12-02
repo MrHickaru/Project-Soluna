@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import uuid
 from collections.abc import Iterator
@@ -53,6 +54,29 @@ class SemanticFact:
     id: int
     category: str  # "creator", "self", "shared_topic", "preference"
     content: str
+    source_session_id: str | None
+    created_at: str
+
+
+@dataclass(frozen=True)
+class Perspective:
+    """A tentative opinion or conclusion formed and revisited over time."""
+
+    id: int
+    topic: str
+    view: str
+    confidence: float
+    source_session_id: str | None
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class FeedbackRecord:
+    """Explicit creator feedback or correction recorded for behavioral learning."""
+
+    id: int
+    category: str  # "style", "accuracy", "behavior", "general"
+    note: str
     source_session_id: str | None
     created_at: str
 
@@ -120,8 +144,46 @@ class EpisodicMemoryStore:
 
                 CREATE INDEX IF NOT EXISTS idx_semantic_memory_category
                     ON semantic_memory(category, id);
+
+                CREATE TABLE IF NOT EXISTS perspectives (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    topic TEXT NOT NULL UNIQUE,
+                    view TEXT NOT NULL,
+                    confidence REAL NOT NULL DEFAULT 0.5,
+                    source_session_id TEXT,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (source_session_id) REFERENCES sessions(session_id) ON DELETE SET NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS feedback (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL,
+                    note TEXT NOT NULL,
+                    source_session_id TEXT,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (source_session_id) REFERENCES sessions(session_id) ON DELETE SET NULL
+                );
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+                    content,
+                    content='messages',
+                    content_rowid='id'
+                );
+
+                CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+                    INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
+                END;
+
+                CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+                    INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
+                END;
                 """
             )
+            # Backfill FTS5 index if messages exist that aren't indexed yet.
+            msg_count = int(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0])
+            fts_count = int(conn.execute("SELECT COUNT(*) FROM messages_fts").fetchone()[0])
+            if msg_count > 0 and fts_count == 0:
+                conn.execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild');")
 
     @staticmethod
     def now_iso() -> str:
@@ -457,3 +519,193 @@ class EpisodicMemoryStore:
         with self._connect() as conn:
             cursor = conn.execute("DELETE FROM semantic_memory WHERE id = ?", (fact_id,))
             return cursor.rowcount > 0
+
+    def search_past_turns(
+        self,
+        query: str,
+        exclude_session_id: str | None = None,
+        limit: int = 5,
+    ) -> list[ConversationTurn]:
+        """Full-text search (FTS5) over past conversation turns for relevant recall."""
+        tokens = [
+            tok.lower()
+            for tok in re.findall(r"[A-Za-z0-9]+", query)
+            if len(tok) >= 3
+        ]
+        # Deduplicate while preserving order, cap at 8 keywords for a clean FTS5 query.
+        unique_tokens = list(dict.fromkeys(tokens))[:8]
+        if not unique_tokens:
+            return []
+
+        fts_query = " OR ".join(unique_tokens)
+        with self._connect() as conn:
+            if exclude_session_id:
+                rows = conn.execute(
+                    """
+                    SELECT m.id, m.session_id, m.role, m.content, m.created_at, m.model_used
+                    FROM messages_fts f
+                    JOIN messages m ON m.id = f.rowid
+                    WHERE messages_fts MATCH ? AND m.session_id != ?
+                    ORDER BY bm25(messages_fts), m.id DESC
+                    LIMIT ?
+                    """,
+                    (fts_query, exclude_session_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT m.id, m.session_id, m.role, m.content, m.created_at, m.model_used
+                    FROM messages_fts f
+                    JOIN messages m ON m.id = f.rowid
+                    WHERE messages_fts MATCH ?
+                    ORDER BY bm25(messages_fts), m.id DESC
+                    LIMIT ?
+                    """,
+                    (fts_query, limit),
+                ).fetchall()
+
+        return [
+            ConversationTurn(
+                id=int(row["id"]),
+                session_id=str(row["session_id"]),
+                role=str(row["role"]),
+                content=str(row["content"]),
+                created_at=str(row["created_at"]),
+                model_used=row["model_used"],
+            )
+            for row in rows
+        ]
+
+    def upsert_perspective(
+        self,
+        topic: str,
+        view: str,
+        confidence: float = 0.5,
+        source_session_id: str | None = None,
+    ) -> Perspective:
+        """Create or update a tentative perspective on a topic."""
+        cleaned_topic = topic.strip()
+        cleaned_view = view.strip()
+        clamped_conf = max(0.0, min(1.0, float(confidence)))
+        updated_at = self.now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO perspectives (topic, view, confidence, source_session_id, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(topic) DO UPDATE SET
+                    view = excluded.view,
+                    confidence = excluded.confidence,
+                    source_session_id = excluded.source_session_id,
+                    updated_at = excluded.updated_at
+                """,
+                (cleaned_topic, cleaned_view, clamped_conf, source_session_id, updated_at),
+            )
+            row = conn.execute(
+                """
+                SELECT id, topic, view, confidence, source_session_id, updated_at
+                FROM perspectives
+                WHERE topic = ?
+                """,
+                (cleaned_topic,),
+            ).fetchone()
+
+        return Perspective(
+            id=int(row["id"]),
+            topic=str(row["topic"]),
+            view=str(row["view"]),
+            confidence=float(row["confidence"]),
+            source_session_id=row["source_session_id"],
+            updated_at=str(row["updated_at"]),
+        )
+
+    def list_perspectives(self, limit: int = 20) -> list[Perspective]:
+        """Return stored tentative perspectives ordered by most recently updated."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, topic, view, confidence, source_session_id, updated_at
+                FROM perspectives
+                ORDER BY updated_at DESC, id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [
+            Perspective(
+                id=int(row["id"]),
+                topic=str(row["topic"]),
+                view=str(row["view"]),
+                confidence=float(row["confidence"]),
+                source_session_id=row["source_session_id"],
+                updated_at=str(row["updated_at"]),
+            )
+            for row in rows
+        ]
+
+    def add_feedback(
+        self,
+        category: str,
+        note: str,
+        source_session_id: str | None = None,
+    ) -> FeedbackRecord:
+        """Record explicit creator feedback (deduplicated by note)."""
+        cleaned_cat = category.strip().lower() or "general"
+        cleaned_note = note.strip()
+        created_at = self.now_iso()
+        with self._connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT id, category, note, source_session_id, created_at
+                FROM feedback
+                WHERE LOWER(note) = LOWER(?)
+                LIMIT 1
+                """,
+                (cleaned_note,),
+            ).fetchone()
+            if existing:
+                return FeedbackRecord(
+                    id=int(existing["id"]),
+                    category=str(existing["category"]),
+                    note=str(existing["note"]),
+                    source_session_id=existing["source_session_id"],
+                    created_at=str(existing["created_at"]),
+                )
+            cursor = conn.execute(
+                """
+                INSERT INTO feedback (category, note, source_session_id, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (cleaned_cat, cleaned_note, source_session_id, created_at),
+            )
+            fb_id = int(cursor.lastrowid)
+        return FeedbackRecord(
+            id=fb_id,
+            category=cleaned_cat,
+            note=cleaned_note,
+            source_session_id=source_session_id,
+            created_at=created_at,
+        )
+
+    def list_feedback(self, limit: int = 20) -> list[FeedbackRecord]:
+        """Return recorded creator feedback items."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, category, note, source_session_id, created_at
+                FROM feedback
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [
+            FeedbackRecord(
+                id=int(row["id"]),
+                category=str(row["category"]),
+                note=str(row["note"]),
+                source_session_id=row["source_session_id"],
+                created_at=str(row["created_at"]),
+            )
+            for row in rows
+        ]

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 
 from soluna.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
@@ -106,3 +108,62 @@ class OllamaAdapter(ModelAdapter):
             raise EngineError(f"Ollama returned an empty response: {data}")
 
         return EngineResponse(text=text, provider=self.provider_name, model=self.model_name)
+
+    def generate_stream(
+        self,
+        system_prompt: str,
+        messages: list[ChatMessage],
+        temperature: float = 0.7,
+    ) -> Iterator[str]:
+        """Stream response tokens incrementally from Ollama's /api/chat endpoint."""
+        url = f"{self._base_url}/api/chat"
+        api_messages = [{"role": "system", "content": system_prompt}]
+        api_messages.extend({"role": m.role, "content": m.content} for m in messages)
+
+        payload: dict[str, object] = {
+            "model": self.model_name,
+            "messages": api_messages,
+            "stream": True,
+            "options": {
+                "temperature": temperature,
+                "num_ctx": self._num_ctx,
+            },
+        }
+        if self._think is not None:
+            payload["think"] = self._think
+
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout_seconds) as resp:
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        chunk = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    token = chunk.get("message", {}).get("content", "")
+                    if token:
+                        yield str(token)
+                    if chunk.get("done"):
+                        break
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise EngineError(f"Ollama streaming failed: {exc}") from exc
+
+    def unload(self) -> None:
+        """Ask Ollama to immediately evict this model from VRAM (keep_alive=0)."""
+        try:
+            post_json(
+                url=f"{self._base_url}/api/generate",
+                payload={"model": self.model_name, "keep_alive": 0},
+                timeout_seconds=10,
+            )
+        except Exception:  # noqa: BLE001
+            pass
