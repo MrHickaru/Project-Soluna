@@ -1,0 +1,16 @@
+# Secrets and local environment (ignore all .env files except the blank template)
+.env*
+!.env.example
+
+# Personal conversation database & backups (backed up separately via scripts/backup.ps1)
+data/*.db
+data/*.db-wal
+data/*.db-shm
+backups/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/

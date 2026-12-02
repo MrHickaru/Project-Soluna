@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "traits": {
+    "curiosity": 0.5,
+    "directness": 0.5,
+    "warmth": 0.5,
+    "analytical_depth": 0.5,
+    "playfulness": 0.5
+  },
+  "communication_preferences": [],
+  "interests": [],
+  "change_log": []
+}
