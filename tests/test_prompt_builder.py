@@ -22,7 +22,7 @@ class TestPromptBuilder(unittest.TestCase):
         )
 
         self.assertIn("Unnamed (you have not been given a name yet)", prompt)
-        self.assertIn("0.4 (Structured Memory & Personality)", prompt)
+        self.assertIn("0.5 (Smart Recall, Dual-Mode Thinking & Perspectives)", prompt)
         self.assertIn("2026-11-24 10:00:00", prompt)
         self.assertIn("gemini / gemini-2.5-flash", prompt)
         self.assertIn("LONG-TERM STRUCTURED MEMORY (FACTS)", prompt)

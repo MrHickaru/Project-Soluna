@@ -69,6 +69,33 @@ class GenesisGUI:
         )
         self.title_label.pack(side=tk.LEFT)
 
+        self.advanced_btn = tk.Menubutton(
+            header,
+            text="Advanced ▾",
+            bg=BG_PANEL,
+            fg=FG_MUTED,
+            activebackground=BG_INPUT,
+            activeforeground=FG_TEXT,
+            relief=tk.FLAT,
+            font=("Segoe UI", 9),
+            padx=8,
+            pady=2,
+            cursor="hand2",
+        )
+        self.advanced_menu = tk.Menu(
+            self.advanced_btn,
+            tearoff=0,
+            bg=BG_PANEL,
+            fg=FG_TEXT,
+            activebackground=ACCENT,
+            activeforeground="#ffffff",
+            relief=tk.FLAT,
+            font=("Segoe UI", 10),
+        )
+        self.advanced_menu.add_command(label="Clear All Memory...", command=self._clear_all_memory)
+        self.advanced_btn.configure(menu=self.advanced_menu)
+        self.advanced_btn.pack(side=tk.RIGHT, padx=(10, 0))
+
         self.status_label = tk.Label(
             header,
             text=f"Stage {__stage__}  |  {self.core.adapter.provider_name}/{self.core.adapter.model_name}",
@@ -475,6 +502,53 @@ class GenesisGUI:
     def _do_backup(self) -> None:
         backup_path = create_data_backup(self.config.data_dir, self.config.backups_dir)
         messagebox.showinfo("Backup Created", f"Backup saved to:\n{backup_path}", parent=self.root)
+
+    def _clear_all_memory(self) -> None:
+        """Two-step guarded wipe of all conversations, facts, personality, and generated images."""
+        if self._busy:
+            return
+        confirm_1 = messagebox.askyesno(
+            "Warning: Erase All Memory",
+            "This will PERMANENTLY erase all conversations, session summaries, long-term facts, "
+            "perspectives, feedback, open questions, personality history, and generated images.\n\n"
+            "This cannot be undone. Are you sure you want to continue?",
+            icon="warning",
+            parent=self.root,
+        )
+        if not confirm_1:
+            return
+
+        typed = simpledialog.askstring(
+            "Final Confirmation",
+            "Type CLEAR (in all caps) to permanently erase all memory:",
+            parent=self.root,
+        )
+        if (typed or "").strip() != "CLEAR":
+            messagebox.showinfo("Cancelled", "Memory wipe cancelled.", parent=self.root)
+            return
+
+        import shutil as _shutil
+
+        self.core.close()
+        for target in (
+            self.config.memory_db_path,
+            self.config.memory_db_path.with_suffix(".db-wal"),
+            self.config.memory_db_path.with_suffix(".db-shm"),
+            self.config.personality_path,
+            self.config.identity_path,
+        ):
+            if target and target.exists():
+                target.unlink(missing_ok=True)
+        generated_dir = self.config.data_dir / "generated"
+        if generated_dir.exists():
+            _shutil.rmtree(generated_dir, ignore_errors=True)
+
+        messagebox.showinfo(
+            "Memory Cleared",
+            "All memory and generated images have been erased. Soluna will now close—relaunch to start fresh.",
+            parent=self.root,
+        )
+        self.root.destroy()
 
     def _on_close(self) -> None:
         if self._busy:

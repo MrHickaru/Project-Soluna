@@ -46,7 +46,7 @@ class TestTieredCognition(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        seed_identity = Path(__file__).resolve().parent.parent / "data" / "identity.json"
+        seed_identity = Path(__file__).resolve().parent.parent / "data" / "identity.example.json"
         shutil.copy(seed_identity, root / "identity.json")
         self.identity_store = IdentityStore(root / "identity.json")
         self.personality_store = PersonalityStore(root / "personality.json")

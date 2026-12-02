@@ -60,12 +60,17 @@ class IdentityStore:
         self.path = path
 
     def load(self) -> Identity:
-        """Read and validate the identity file."""
+        """Read and validate the identity file, auto-bootstrapping from identity.example.json if present."""
         if not self.path.exists():
-            raise FileNotFoundError(
-                f"Identity file not found at {self.path}. "
-                "Cannot initialize Project Soluna without a seed identity."
-            )
+            example_path = self.path.with_name("identity.example.json")
+            if example_path.exists():
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(example_path.read_text(encoding="utf-8"), encoding="utf-8")
+            else:
+                raise FileNotFoundError(
+                    f"Identity file not found at {self.path}. "
+                    "Cannot initialize Project Soluna without a seed identity."
+                )
 
         raw = json.loads(self.path.read_text(encoding="utf-8"))
         required_keys = {

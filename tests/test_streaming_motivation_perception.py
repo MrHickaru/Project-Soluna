@@ -55,7 +55,7 @@ class TestStreamingMotivationPerception(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        seed_identity = Path(__file__).resolve().parent.parent / "data" / "identity.json"
+        seed_identity = Path(__file__).resolve().parent.parent / "data" / "identity.example.json"
         shutil.copy(seed_identity, self.root / "identity.json")
         self.identity_store = IdentityStore(self.root / "identity.json")
         self.personality_store = PersonalityStore(self.root / "personality.json")

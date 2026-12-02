@@ -13,10 +13,10 @@ class TestIdentityStore(unittest.TestCase):
         seed_path = Path(__file__).resolve().parent.parent / "data" / "identity.json"
         identity = IdentityStore(seed_path).load()
 
-        self.assertEqual(identity.entity_id, "genesis-001")
+        self.assertEqual(identity.entity_id, "soluna-001")
         self.assertIsNone(identity.name)
-        self.assertEqual(identity.display_name, "Unnamed (Soluna 0.4)")
-        self.assertEqual(identity.developmental_stage, "0.4")
+        self.assertEqual(identity.display_name, "Unnamed (Soluna 0.5)")
+        self.assertEqual(identity.developmental_stage, "0.5")
         self.assertEqual(identity.creator.preferred_title, "Creator")
         self.assertGreaterEqual(len(identity.core_facts), 1)
         self.assertGreaterEqual(len(identity.foundational_principles), 1)

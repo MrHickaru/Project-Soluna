@@ -29,7 +29,7 @@ class StubAdapter(ModelAdapter):
 
 class TestCLI(unittest.TestCase):
     def test_inspection_and_backup_commands(self) -> None:
-        seed_src = Path(__file__).resolve().parent.parent / "data" / "identity.json"
+        seed_src = Path(__file__).resolve().parent.parent / "data" / "identity.example.json"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             data_dir = root / "data"
@@ -66,7 +66,7 @@ class TestCLI(unittest.TestCase):
                 self.assertFalse(handle_command("/exit", core, config))
 
             out = buf.getvalue()
-            self.assertIn("genesis-001", out)
+            self.assertIn("soluna-001", out)
             self.assertIn("Hi", out)
             self.assertIn("Current System Prompt", out)
             self.assertIn("Backup created at:", out)
