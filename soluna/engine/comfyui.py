@@ -187,53 +187,42 @@ class ComfyUIClient:
         self,
         prompt: str,
         output_dir: Path,
-        negative_prompt: str = "",
+        negative_prompt: str = "blurry, low quality, distorted, watermark",
         width: int = 1024,
         height: int = 1024,
-        steps: int = 20,
-        cfg: float = 1.0,
+        steps: int = 15,
+        cfg: float = 6.5,
     ) -> Path:
-        """Generate a new image from a text prompt using FLUX.1 Kontext (Q4 GGUF)."""
-        unet_name = self.checkpoint or "flux1-kontext-dev-Q4_K_S.gguf"
+        """Generate a new image from a text prompt using fast SDXL in ComfyUI."""
+        ckpt = self.resolve_checkpoint()
         seed = random.randint(1, 2**31 - 1)
         workflow: dict[str, Any] = {
-            "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": unet_name}},
-            "2": {
-                "class_type": "DualCLIPLoader",
-                "inputs": {
-                    "clip_name1": "clip_l.safetensors",
-                    "clip_name2": "t5xxl_fp8_e4m3fn.safetensors",
-                    "type": "flux",
-                    "device": "default",
-                },
-            },
-            "3": {"class_type": "VAELoader", "inputs": {"vae_name": "ae.safetensors"}},
-            "4": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["2", 0]}},
-            "5": {"class_type": "FluxGuidance", "inputs": {"guidance": 2.5, "conditioning": ["4", 0]}},
-            "6": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["4", 0]}},
-            "7": {
-                "class_type": "EmptySD3LatentImage",
-                "inputs": {"width": width, "height": height, "batch_size": 1},
-            },
-            "8": {
+            "3": {
                 "class_type": "KSampler",
                 "inputs": {
                     "seed": seed,
                     "steps": steps,
                     "cfg": cfg,
-                    "sampler_name": "euler",
-                    "scheduler": "simple",
+                    "sampler_name": "dpmpp_2m",
+                    "scheduler": "karras",
                     "denoise": 1.0,
-                    "model": ["1", 0],
-                    "positive": ["5", 0],
-                    "negative": ["6", 0],
-                    "latent_image": ["7", 0],
+                    "model": ["4", 0],
+                    "positive": ["6", 0],
+                    "negative": ["7", 0],
+                    "latent_image": ["5", 0],
                 },
             },
-            "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}},
-            "10": {
+            "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ckpt}},
+            "5": {
+                "class_type": "EmptyLatentImage",
+                "inputs": {"width": width, "height": height, "batch_size": 1},
+            },
+            "6": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["4", 1]}},
+            "7": {"class_type": "CLIPTextEncode", "inputs": {"text": negative_prompt, "clip": ["4", 1]}},
+            "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["4", 2]}},
+            "9": {
                 "class_type": "SaveImage",
-                "inputs": {"filename_prefix": "soluna", "images": ["9", 0]},
+                "inputs": {"filename_prefix": "soluna", "images": ["8", 0]},
             },
         }
         return self._queue_and_fetch(workflow, output_dir, prefix="img")
@@ -243,56 +232,40 @@ class ComfyUIClient:
         source_image_path: Path,
         prompt: str,
         output_dir: Path,
-        negative_prompt: str = "",
-        denoise: float = 1.0,
-        steps: int = 20,
-        cfg: float = 1.0,
+        negative_prompt: str = "blurry, low quality, distorted, watermark",
+        denoise: float = 0.45,
+        steps: int = 18,
+        cfg: float = 6.5,
     ) -> Path:
-        """Identity-preserving photo editing using FLUX.1 Kontext (Q4 GGUF) + ReferenceLatent."""
-        unet_name = self.checkpoint or "flux1-kontext-dev-Q4_K_S.gguf"
+        """Alter an existing photo using fast SDXL img2img (lower denoise to preserve likeness)."""
+        ckpt = self.resolve_checkpoint()
         uploaded_name = self._upload_image(source_image_path)
         seed = random.randint(1, 2**31 - 1)
         workflow: dict[str, Any] = {
-            "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": unet_name}},
-            "2": {
-                "class_type": "DualCLIPLoader",
-                "inputs": {
-                    "clip_name1": "clip_l.safetensors",
-                    "clip_name2": "t5xxl_fp8_e4m3fn.safetensors",
-                    "type": "flux",
-                    "device": "default",
-                },
-            },
-            "3": {"class_type": "VAELoader", "inputs": {"vae_name": "ae.safetensors"}},
-            "4": {"class_type": "LoadImage", "inputs": {"image": uploaded_name}},
-            "5": {"class_type": "FluxKontextImageScale", "inputs": {"image": ["4", 0]}},
-            "6": {"class_type": "VAEEncode", "inputs": {"pixels": ["5", 0], "vae": ["3", 0]}},
-            "7": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["2", 0]}},
-            "8": {
-                "class_type": "ReferenceLatent",
-                "inputs": {"conditioning": ["7", 0], "latent": ["6", 0]},
-            },
-            "9": {"class_type": "FluxGuidance", "inputs": {"guidance": 2.5, "conditioning": ["8", 0]}},
-            "10": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["7", 0]}},
-            "11": {
+            "1": {"class_type": "LoadImage", "inputs": {"image": uploaded_name}},
+            "2": {"class_type": "VAEEncode", "inputs": {"pixels": ["1", 0], "vae": ["4", 2]}},
+            "3": {
                 "class_type": "KSampler",
                 "inputs": {
                     "seed": seed,
                     "steps": steps,
                     "cfg": cfg,
-                    "sampler_name": "euler",
-                    "scheduler": "simple",
+                    "sampler_name": "dpmpp_2m",
+                    "scheduler": "karras",
                     "denoise": denoise,
-                    "model": ["1", 0],
-                    "positive": ["9", 0],
-                    "negative": ["10", 0],
-                    "latent_image": ["6", 0],
+                    "model": ["4", 0],
+                    "positive": ["6", 0],
+                    "negative": ["7", 0],
+                    "latent_image": ["2", 0],
                 },
             },
-            "12": {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["3", 0]}},
-            "13": {
+            "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ckpt}},
+            "6": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["4", 1]}},
+            "7": {"class_type": "CLIPTextEncode", "inputs": {"text": negative_prompt, "clip": ["4", 1]}},
+            "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["4", 2]}},
+            "9": {
                 "class_type": "SaveImage",
-                "inputs": {"filename_prefix": "soluna_edit", "images": ["12", 0]},
+                "inputs": {"filename_prefix": "soluna_edit", "images": ["8", 0]},
             },
         }
         return self._queue_and_fetch(workflow, output_dir, prefix="edit")
