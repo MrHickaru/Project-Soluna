@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from genesis.engine.base import EngineError
+from soluna.engine.base import EngineError
 
 
 def post_json(

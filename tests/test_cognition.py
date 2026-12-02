@@ -4,10 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from genesis.cognition.core import CognitionCore
-from genesis.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
-from genesis.identity.store import IdentityStore
-from genesis.memory.episodic import EpisodicMemoryStore
+from soluna.cognition.core import CognitionCore
+from soluna.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
+from soluna.identity.store import IdentityStore
+from soluna.memory.episodic import EpisodicMemoryStore
 
 
 class FakeModelAdapter(ModelAdapter):

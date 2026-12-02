@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from genesis.identity.store import Identity
-from genesis.memory.episodic import ConversationTurn, SemanticFact, SessionSummary
-from genesis.personality.store import Personality
+from soluna.identity.store import Identity
+from soluna.memory.episodic import ConversationTurn, SemanticFact, SessionSummary
+from soluna.personality.store import Personality
 
 
 IMPLEMENTED_CAPABILITIES = (

@@ -1,4 +1,4 @@
-"""Configuration loading for Project Genesis."""
+"""Configuration loading for Project Soluna."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from pathlib import Path
 
 
 @dataclass(frozen=True)
-class GenesisConfig:
-    """Resolved runtime configuration for Project Genesis."""
+class SolunaConfig:
+    """Resolved runtime configuration for Project Soluna."""
 
     project_root: Path
     data_dir: Path
@@ -48,7 +48,7 @@ def parse_env_file(env_path: Path) -> dict[str, str]:
     return values
 
 
-def load_config(project_root: Path | None = None) -> GenesisConfig:
+def load_config(project_root: Path | None = None) -> SolunaConfig:
     """Load configuration from environment variables and optional .env file."""
     root = project_root or Path(__file__).resolve().parent.parent
     env_values = parse_env_file(root / ".env")
@@ -58,13 +58,13 @@ def load_config(project_root: Path | None = None) -> GenesisConfig:
         return os.environ.get(key) or env_values.get(key) or default
 
     data_dir = root / "data"
-    provider = (get("GENESIS_PROVIDER", "gemini") or "gemini").strip().lower()
+    provider = (get("SOLUNA_PROVIDER", "gemini") or "gemini").strip().lower()
     default_models = {
         "gemini": "gemini-3.8-flash",
         "openai_compat": "gpt-4o-mini",
         "ollama": "qwen3:8b",
     }
-    model = (get("GENESIS_MODEL") or default_models.get(provider, "gemini-3.8-flash")).strip()
+    model = (get("SOLUNA_MODEL") or default_models.get(provider, "gemini-3.8-flash")).strip()
 
     raw_num_ctx = get("OLLAMA_NUM_CTX", "8192") or "8192"
     try:
@@ -81,7 +81,7 @@ def load_config(project_root: Path | None = None) -> GenesisConfig:
         elif normalized in ("false", "0", "no"):
             ollama_think = False
 
-    return GenesisConfig(
+    return SolunaConfig(
         project_root=root,
         data_dir=data_dir,
         identity_path=data_dir / "identity.json",

@@ -1,6 +1,6 @@
-"""Memory module for Project Genesis."""
+"""Memory module for Project Soluna."""
 
-from genesis.memory.episodic import (
+from soluna.memory.episodic import (
     ConversationTurn,
     EpisodicMemoryStore,
     SemanticFact,

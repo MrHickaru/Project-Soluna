@@ -1,4 +1,4 @@
-"""Clickable desktop GUI for Project Genesis using Python's built-in tkinter."""
+"""Clickable desktop GUI for Project Soluna using Python's built-in tkinter."""
 
 from __future__ import annotations
 
@@ -8,16 +8,16 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, scrolledtext, simpledialog
 
-from genesis import __stage__, __stage_label__, __version__
-from genesis.cognition.core import CognitionCore
-from genesis.config import GenesisConfig, load_config
-from genesis.engine.base import EngineError
-from genesis.engine.factory import create_adapter
-from genesis.engine.ollama import ensure_ollama_running
-from genesis.identity.store import IdentityStore
-from genesis.interfaces.cli import create_data_backup
-from genesis.memory.episodic import EpisodicMemoryStore
-from genesis.personality.store import PersonalityStore
+from soluna import __stage__, __stage_label__, __version__
+from soluna.cognition.core import CognitionCore
+from soluna.config import SolunaConfig, load_config
+from soluna.engine.base import EngineError
+from soluna.engine.factory import create_adapter
+from soluna.engine.ollama import ensure_ollama_running
+from soluna.identity.store import IdentityStore
+from soluna.interfaces.cli import create_data_backup
+from soluna.memory.episodic import EpisodicMemoryStore
+from soluna.personality.store import PersonalityStore
 
 
 BG_DARK = "#121318"
@@ -32,13 +32,13 @@ ACCENT_USER = "#5ec2b7"
 class GenesisGUI:
     """Local desktop window on top of CognitionCore."""
 
-    def __init__(self, core: CognitionCore, config: GenesisConfig) -> None:
+    def __init__(self, core: CognitionCore, config: SolunaConfig) -> None:
         self.core = core
         self.config = config
         self._busy = False
 
         self.root = tk.Tk()
-        self.root.title(f"Project Genesis v{__version__} — {core.identity.display_name}")
+        self.root.title(f"Project Soluna v{__version__} — {core.identity.display_name}")
         self.root.geometry("980x680")
         self.root.minsize(760, 520)
         self.root.configure(bg=BG_DARK)
@@ -46,7 +46,7 @@ class GenesisGUI:
 
         self._build_layout()
         self._append_system(
-            f"Project Genesis v{__version__} (Stage {__stage__}: {__stage_label__})\n"
+            f"Project Soluna v{__version__} (Stage {__stage__}: {__stage_label__})\n"
             f"Engine: {core.adapter.provider_name} / {core.adapter.model_name}  |  "
             f"Last spoke: {core.elapsed_since_last_session()}"
         )
@@ -242,7 +242,7 @@ class GenesisGUI:
         if new_name and new_name.strip():
             updated = self.core.set_name(new_name.strip())
             self.title_label.configure(text=updated.display_name)
-            self.root.title(f"Project Genesis v{__version__} — {updated.display_name}")
+            self.root.title(f"Project Soluna v{__version__} — {updated.display_name}")
             self._append_system(f"Name permanently updated to: {updated.display_name}")
 
     def _open_personality(self) -> None:

@@ -1,7 +1,7 @@
 """Model-independent conversational engine adapters."""
 
-from genesis.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
-from genesis.engine.factory import create_adapter
+from soluna.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
+from soluna.engine.factory import create_adapter
 
 __all__ = [
     "ChatMessage",

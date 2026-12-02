@@ -1,8 +1,8 @@
-"""Entry point for launching the Project Genesis clickable desktop GUI."""
+"""Entry point for launching the Project Soluna clickable desktop GUI."""
 
 from pathlib import Path
 
-from genesis.interfaces.gui import run_gui
+from soluna.interfaces.gui import run_gui
 
 
 if __name__ == "__main__":

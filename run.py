@@ -1,9 +1,9 @@
-"""Entry point for starting Project Genesis."""
+"""Entry point for starting Project Soluna."""
 
 import sys
 from pathlib import Path
 
-from genesis.interfaces.cli import run_cli
+from soluna.interfaces.cli import run_cli
 
 
 if __name__ == "__main__":

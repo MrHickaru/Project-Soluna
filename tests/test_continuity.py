@@ -5,11 +5,11 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from genesis.cognition.core import CognitionCore
-from genesis.cognition.prompt_builder import format_elapsed_time
-from genesis.engine.base import ChatMessage, EngineResponse, ModelAdapter
-from genesis.identity.store import IdentityStore
-from genesis.memory.episodic import EpisodicMemoryStore
+from soluna.cognition.core import CognitionCore
+from soluna.cognition.prompt_builder import format_elapsed_time
+from soluna.engine.base import ChatMessage, EngineResponse, ModelAdapter
+from soluna.identity.store import IdentityStore
+from soluna.memory.episodic import EpisodicMemoryStore
 
 
 class EchoAdapter(ModelAdapter):
@@ -24,7 +24,7 @@ class EchoAdapter(ModelAdapter):
     ) -> EngineResponse:
         if "Reflect on this conversation and return JSON" in messages[-1].content:
             return EngineResponse(
-                text='{"summary": "Creator and Genesis discussed starting Milestone 0.2.", "facts": [], "interests": [], "preferences": []}',
+                text='{"summary": "Creator and Soluna discussed starting Milestone 0.2.", "facts": [], "interests": [], "preferences": []}',
                 provider=self.provider_name,
                 model=self.model_name,
             )
@@ -63,7 +63,7 @@ class TestContinuityAcrossSessions(unittest.TestCase):
             self.assertEqual(len(core2.prior_summaries), 1)
             self.assertEqual(len(core2.unsummarized_prior_turns), 0)
             prompt = core2.current_system_prompt()
-            self.assertIn("Creator and Genesis discussed starting Milestone 0.2.", prompt)
+            self.assertIn("Creator and Soluna discussed starting Milestone 0.2.", prompt)
             core2.close()
 
     def test_unsummarized_prior_session_falls_back_to_recent_turns(self) -> None:

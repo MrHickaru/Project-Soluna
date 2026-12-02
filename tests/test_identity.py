@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from genesis.identity.store import IdentityStore
+from soluna.identity.store import IdentityStore
 
 
 class TestIdentityStore(unittest.TestCase):
@@ -15,7 +15,7 @@ class TestIdentityStore(unittest.TestCase):
 
         self.assertEqual(identity.entity_id, "genesis-001")
         self.assertIsNone(identity.name)
-        self.assertEqual(identity.display_name, "Unnamed (Genesis 0.4)")
+        self.assertEqual(identity.display_name, "Unnamed (Soluna 0.4)")
         self.assertEqual(identity.developmental_stage, "0.4")
         self.assertEqual(identity.creator.preferred_title, "Creator")
         self.assertGreaterEqual(len(identity.core_facts), 1)

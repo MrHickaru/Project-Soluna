@@ -7,15 +7,15 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from genesis import __stage__, __stage_label__, __version__
-from genesis.cognition.core import CognitionCore
-from genesis.config import GenesisConfig, load_config
-from genesis.engine.base import EngineError
-from genesis.engine.factory import create_adapter
-from genesis.engine.ollama import ensure_ollama_running
-from genesis.identity.store import IdentityStore
-from genesis.memory.episodic import EpisodicMemoryStore
-from genesis.personality.store import PersonalityStore
+from soluna import __stage__, __stage_label__, __version__
+from soluna.cognition.core import CognitionCore
+from soluna.config import SolunaConfig, load_config
+from soluna.engine.base import EngineError
+from soluna.engine.factory import create_adapter
+from soluna.engine.ollama import ensure_ollama_running
+from soluna.identity.store import IdentityStore
+from soluna.memory.episodic import EpisodicMemoryStore
+from soluna.personality.store import PersonalityStore
 
 
 HELP_TEXT = """
@@ -43,7 +43,7 @@ def create_data_backup(data_dir: Path, backups_dir: Path) -> Path:
     return destination
 
 
-def handle_command(command: str, core: CognitionCore, config: GenesisConfig) -> bool:
+def handle_command(command: str, core: CognitionCore, config: SolunaConfig) -> bool:
     """Handle slash commands. Returns False if the CLI should exit."""
     cmd = command.strip().lower()
 
@@ -118,7 +118,7 @@ def handle_command(command: str, core: CognitionCore, config: GenesisConfig) -> 
 
     if cmd == "/status":
         stats = core.memory_store.get_stats()
-        print("\n--- Project Genesis Status ---")
+        print("\n--- Project Soluna Status ---")
         print(f"Version:         {__version__} (Stage {__stage__}: {__stage_label__})")
         print(f"Entity:          {core.identity.display_name} [{core.identity.entity_id}]")
         print(f"Session ID:      {core.session.session_id}")
@@ -144,9 +144,9 @@ def save_gemini_env(project_root: Path, api_key: str, model: str = "gemini-3.8-f
     """Write a clean .env configuration file for the Gemini engine."""
     env_path = project_root / ".env"
     content = (
-        "# Project Genesis local configuration (keep this file private)\n"
-        "GENESIS_PROVIDER=gemini\n"
-        f"GENESIS_MODEL={model}\n"
+        "# Project Soluna local configuration (keep this file private)\n"
+        "SOLUNA_PROVIDER=gemini\n"
+        f"SOLUNA_MODEL={model}\n"
         f"GEMINI_API_KEY={api_key.strip()}\n"
     )
     env_path.write_text(content, encoding="utf-8")
@@ -155,7 +155,7 @@ def save_gemini_env(project_root: Path, api_key: str, model: str = "gemini-3.8-f
 
 def prompt_first_time_setup(project_root: Path) -> bool:
     """Offer an interactive setup wizard to create .env when missing."""
-    print("\nWelcome to Project Genesis — First-Time Setup")
+    print("\nWelcome to Project Soluna — First-Time Setup")
     print("To give her a language engine, she needs a Google Gemini API key.")
     print("You can get a free key at: https://aistudio.google.com/apikey\n")
 
@@ -174,7 +174,7 @@ def prompt_first_time_setup(project_root: Path) -> bool:
 
 
 def run_cli(project_root: Path | None = None) -> int:
-    """Start the interactive terminal session for Project Genesis."""
+    """Start the interactive terminal session for Project Soluna."""
     root = project_root or Path(__file__).resolve().parent.parent
     config = load_config(root)
 
@@ -212,7 +212,7 @@ def run_cli(project_root: Path | None = None) -> int:
     )
 
     print("=" * 64)
-    print(f"Project Genesis v{__version__} — Stage {__stage__}: {__stage_label__}")
+    print(f"Project Soluna v{__version__} — Stage {__stage__}: {__stage_label__}")
     print(f"Entity:     {core.identity.display_name}")
     print(f"Engine:     {adapter.provider_name} ({adapter.model_name})")
     print(f"Session:    {core.session.session_id}")

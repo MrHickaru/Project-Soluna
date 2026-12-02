@@ -33,7 +33,7 @@ class Identity:
     @property
     def display_name(self) -> str:
         """Return her configured name or an honest unnamed indicator."""
-        return self.name if self.name else f"Unnamed (Genesis {self.developmental_stage})"
+        return self.name if self.name else f"Unnamed (Soluna {self.developmental_stage})"
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize identity back to a JSON-compatible dictionary."""
@@ -64,7 +64,7 @@ class IdentityStore:
         if not self.path.exists():
             raise FileNotFoundError(
                 f"Identity file not found at {self.path}. "
-                "Cannot initialize Project Genesis without a seed identity."
+                "Cannot initialize Project Soluna without a seed identity."
             )
 
         raw = json.loads(self.path.read_text(encoding="utf-8"))

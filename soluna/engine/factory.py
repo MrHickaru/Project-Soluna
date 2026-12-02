@@ -1,15 +1,15 @@
-"""Factory for creating a ModelAdapter from GenesisConfig."""
+"""Factory for creating a ModelAdapter from SolunaConfig."""
 
 from __future__ import annotations
 
-from genesis.config import GenesisConfig
-from genesis.engine.base import EngineError, ModelAdapter
-from genesis.engine.gemini import GeminiAdapter
-from genesis.engine.ollama import OllamaAdapter
-from genesis.engine.openai_compat import OpenAICompatAdapter
+from soluna.config import SolunaConfig
+from soluna.engine.base import EngineError, ModelAdapter
+from soluna.engine.gemini import GeminiAdapter
+from soluna.engine.ollama import OllamaAdapter
+from soluna.engine.openai_compat import OpenAICompatAdapter
 
 
-def create_adapter(config: GenesisConfig) -> ModelAdapter:
+def create_adapter(config: SolunaConfig) -> ModelAdapter:
     """Instantiate the configured language engine adapter."""
     if config.provider == "gemini":
         return GeminiAdapter(
@@ -33,6 +33,6 @@ def create_adapter(config: GenesisConfig) -> ModelAdapter:
             timeout_seconds=config.timeout_seconds,
         )
     raise EngineError(
-        f"Unknown GENESIS_PROVIDER '{config.provider}'. "
+        f"Unknown SOLUNA_PROVIDER '{config.provider}'. "
         "Supported providers: gemini, openai_compat, ollama."
     )

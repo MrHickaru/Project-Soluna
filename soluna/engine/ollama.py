@@ -10,8 +10,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from genesis.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
-from genesis.engine.http import post_json
+from soluna.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
+from soluna.engine.http import post_json
 
 
 def _is_ollama_reachable(base_url: str, timeout: float = 1.5) -> bool:

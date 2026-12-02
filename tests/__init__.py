@@ -1,1 +1,1 @@
-"""Test suite for Project Genesis."""
+"""Test suite for Project Soluna."""

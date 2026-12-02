@@ -1,4 +1,4 @@
-# Project Genesis — Developmental Roadmap
+# Project Soluna — Developmental Roadmap
 
 This is a living plan. We move to the next milestone only after testing the current one and giving you time to interact with her at each stage.
 
@@ -29,7 +29,7 @@ This is a living plan. We move to the next milestone only after testing the curr
 ## Phase 2 — Identity & Personality (Emergence Over Scripting)
 
 ### Milestone 0.3 — "Naming & First Traits"
-- [ ] Introduce `genesis/personality/` with inspectable, versioned `personality.json`
+- [ ] Introduce `soluna/personality/` with inspectable, versioned `personality.json`
 - [ ] Allow decisions made together (such as her name) to be committed permanently with confirmation
 - [ ] Track communication tendencies and preferences as structured, adjustable weights rather than static prose
 

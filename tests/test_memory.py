@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from genesis.memory.episodic import EpisodicMemoryStore
+from soluna.memory.episodic import EpisodicMemoryStore
 
 
 class TestEpisodicMemoryStore(unittest.TestCase):

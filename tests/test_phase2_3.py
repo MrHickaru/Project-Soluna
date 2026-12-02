@@ -5,11 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from genesis.cognition.core import CognitionCore
-from genesis.engine.base import ChatMessage, EngineResponse, ModelAdapter
-from genesis.identity.store import IdentityStore
-from genesis.memory.episodic import EpisodicMemoryStore
-from genesis.personality.store import PersonalityStore
+from soluna.cognition.core import CognitionCore
+from soluna.engine.base import ChatMessage, EngineResponse, ModelAdapter
+from soluna.identity.store import IdentityStore
+from soluna.memory.episodic import EpisodicMemoryStore
+from soluna.personality.store import PersonalityStore
 
 
 class ReflectionStubAdapter(ModelAdapter):
@@ -24,7 +24,7 @@ class ReflectionStubAdapter(ModelAdapter):
     ) -> EngineResponse:
         if "Reflect on this conversation and return JSON" in messages[-1].content:
             payload = {
-                "summary": "Creator and Genesis discussed astronomy and concise replies.",
+                "summary": "Creator and Soluna discussed astronomy and concise replies.",
                 "facts": [
                     {"category": "creator", "content": "Creator enjoys astronomy."},
                     {"category": "preference", "content": "Creator prefers concise answers."},

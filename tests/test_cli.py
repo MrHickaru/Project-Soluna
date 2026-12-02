@@ -6,12 +6,12 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from genesis.cognition.core import CognitionCore
-from genesis.config import GenesisConfig
-from genesis.engine.base import ChatMessage, EngineResponse, ModelAdapter
-from genesis.identity.store import IdentityStore
-from genesis.interfaces.cli import handle_command
-from genesis.memory.episodic import EpisodicMemoryStore
+from soluna.cognition.core import CognitionCore
+from soluna.config import SolunaConfig
+from soluna.engine.base import ChatMessage, EngineResponse, ModelAdapter
+from soluna.identity.store import IdentityStore
+from soluna.interfaces.cli import handle_command
+from soluna.memory.episodic import EpisodicMemoryStore
 
 
 class StubAdapter(ModelAdapter):
@@ -36,7 +36,7 @@ class TestCLI(unittest.TestCase):
             data_dir.mkdir()
             (data_dir / "identity.json").write_text(seed_src.read_text(encoding="utf-8"), encoding="utf-8")
 
-            config = GenesisConfig(
+            config = SolunaConfig(
                 project_root=root,
                 data_dir=data_dir,
                 identity_path=data_dir / "identity.json",

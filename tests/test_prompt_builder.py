@@ -4,8 +4,8 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from genesis.cognition.prompt_builder import build_system_prompt
-from genesis.identity.store import IdentityStore
+from soluna.cognition.prompt_builder import build_system_prompt
+from soluna.identity.store import IdentityStore
 
 
 class TestPromptBuilder(unittest.TestCase):

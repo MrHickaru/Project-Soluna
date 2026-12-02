@@ -28,7 +28,7 @@ class EngineResponse:
 
 
 class ModelAdapter(ABC):
-    """Unified interface separating Genesis cognition from specific LLM providers."""
+    """Unified interface separating Soluna cognition from specific LLM providers."""
 
     provider_name: str
     model_name: str

@@ -8,22 +8,22 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from genesis.cognition.prompt_builder import build_system_prompt, format_elapsed_time
-from genesis.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
-from genesis.identity.store import Identity, IdentityStore
-from genesis.memory.episodic import (
+from soluna.cognition.prompt_builder import build_system_prompt, format_elapsed_time
+from soluna.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
+from soluna.identity.store import Identity, IdentityStore
+from soluna.memory.episodic import (
     ConversationTurn,
     EpisodicMemoryStore,
     SemanticFact,
     SessionRecord,
     SessionSummary,
 )
-from genesis.personality.store import Personality, PersonalityStore
+from soluna.personality.store import Personality, PersonalityStore
 
 
 REFLECTION_SYSTEM_PROMPT = (
-    "You are running post-session reflection for Project Genesis. "
-    "Given a conversation transcript between the Creator and Genesis, return ONLY a valid JSON object "
+    "You are running post-session reflection for Project Soluna. "
+    "Given a conversation transcript between the Creator and Soluna, return ONLY a valid JSON object "
     "with these exact keys:\n"
     '  "summary": string (2 to 4 concise factual sentences in third person),\n'
     '  "facts": array of objects {"category": "creator"|"self"|"shared_topic"|"preference", "content": string} '
@@ -62,7 +62,7 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
 
 
 class CognitionCore:
-    """Coordinates a single Genesis session without coupling to any specific LLM or UI."""
+    """Coordinates a single Soluna session without coupling to any specific LLM or UI."""
 
     def __init__(
         self,

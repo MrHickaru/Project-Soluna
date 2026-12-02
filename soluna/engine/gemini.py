@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from genesis.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
-from genesis.engine.http import post_json
+from soluna.engine.base import ChatMessage, EngineError, EngineResponse, ModelAdapter
+from soluna.engine.http import post_json
 
 
 class GeminiAdapter(ModelAdapter):

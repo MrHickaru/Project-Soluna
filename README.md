@@ -1,9 +1,9 @@
-# Project Genesis
+# Project Soluna
 
 > **A modular, local-first digital companion built piece by piece — prioritizing continuity of identity, real engineering over roleplay, and long-term data ownership.**
 
-## Where Project Genesis Lives
-This folder (`C:\Users\omgur\ProjectGenesis`) is the permanent home for both her codebase (`genesis/`) and her persistent state (`data/`). Keeping it directly under your user folder avoids temporary directories and avoids OneDrive file-sync conflicts with her SQLite memory database.
+## Where Project Soluna Lives
+This folder (`C:\Users\omgur\ProjectGenesis`) is the permanent home for both her codebase (`soluna/`) and her persistent state (`data/`). Keeping it directly under your user folder avoids temporary directories and avoids OneDrive file-sync conflicts with her SQLite memory database.
 
 ---
 
@@ -24,7 +24,7 @@ Everything is already configured in `.env` to run locally with Ollama (`qwen3:8b
    ```powershell
    python run.py
    ```
-   *(If you ever want to switch back to Google Gemini or another model, just update `GENESIS_PROVIDER` and `GENESIS_MODEL` in `.env`.)*
+   *(If you ever want to switch back to Google Gemini or another model, just update `SOLUNA_PROVIDER` and `SOLUNA_MODEL` in `.env`.)*
 3. **Inspect her state while chatting:**
    - `/identity` — View her current `data/identity.json`
    - `/memory` — View recent turns stored in `data/memory.db` for this session
@@ -49,7 +49,7 @@ To back up her data:
    ```
    You can also pass a second drive path (such as your `D:` or `F:` drive) to keep an off-drive copy:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\backup.ps1 -Destination "D:\ProjectGenesis_Backups"
+   powershell -ExecutionPolicy Bypass -File scripts\backup.ps1 -Destination "D:\ProjectSoluna_Backups"
    ```
 
 ---
@@ -57,4 +57,4 @@ To back up her data:
 ## Documentation
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — How her systems fit together and stay model-independent
 - [docs/ROADMAP.md](docs/ROADMAP.md) — Incremental milestones from 0.1 through Phase 6
-- [docs/JOURNAL.md](docs/JOURNAL.md) — Developmental history of Project Genesis
+- [docs/JOURNAL.md](docs/JOURNAL.md) — Developmental history of Project Soluna

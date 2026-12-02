@@ -1,4 +1,4 @@
-"""Project Genesis core package."""
+"""Project Soluna core package."""
 
 __version__ = "0.4.0"
 __stage__ = "0.4"
