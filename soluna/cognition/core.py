@@ -210,6 +210,7 @@ class CognitionCore:
         self,
         now: datetime | None = None,
         recalled_turns: list[ConversationTurn] | None = None,
+        include_image_capability: bool = False,
     ) -> str:
         """Render the exact system prompt used for the current state."""
         prompt = build_system_prompt(
@@ -230,9 +231,35 @@ class CognitionCore:
                 self.shared_observer.scan_text_files() if self.shared_observer else None
             ),
         )
-        if self.image_client is not None:
+        if include_image_capability and self.image_client is not None:
             prompt += IMAGE_CAPABILITY_ADDENDUM
         return prompt
+
+    def generate_or_edit_image(
+        self,
+        user_prompt: str,
+        attached_image: Path | None = None,
+    ) -> Path:
+        """Explicitly generate a new image or edit an attached photo via ComfyUI with VRAM handoff."""
+        if self.image_client is None:
+            raise EngineError(
+                "Local ComfyUI image engine is not running yet. Wait a few seconds and try again."
+            )
+        cleaned = user_prompt.strip()
+        if not cleaned:
+            raise ValueError("Image prompt cannot be empty.")
+
+        self._unload_adapters()
+        if attached_image is not None and attached_image.exists():
+            return self.image_client.edit_image(
+                source_image_path=attached_image,
+                prompt=cleaned,
+                output_dir=self.generated_dir,
+            )
+        return self.image_client.generate_image(
+            prompt=cleaned,
+            output_dir=self.generated_dir,
+        )
 
     def process_image_tags(
         self,
@@ -363,6 +390,7 @@ class CognitionCore:
         on_chunk: Callable[[str], None],
         temperature: float = 0.7,
         force_thinker: bool = False,
+        allow_auto_escalate: bool = False,
     ) -> EngineResponse:
         """Process one user message with incremental streaming callbacks, then persist."""
         cleaned = user_input.strip()
@@ -391,12 +419,12 @@ class CognitionCore:
         if not use_thinker:
             voice_prompt = (
                 base_prompt + VOICE_ESCALATION_ADDENDUM
-                if self.thinker_adapter is not None
+                if (allow_auto_escalate and self.thinker_adapter is not None)
                 else base_prompt
             )
             chunks: list[str] = []
             buffer = ""
-            streaming_started = self.thinker_adapter is None
+            streaming_started = not (allow_auto_escalate and self.thinker_adapter is not None)
             for token in self.adapter.generate_stream(
                 system_prompt=voice_prompt,
                 messages=working_messages,
@@ -414,7 +442,7 @@ class CognitionCore:
                         on_chunk(buffer)
                         buffer = ""
             full_text = "".join(chunks).strip()
-            if self.thinker_adapter is not None and _ESCALATE_PATTERN.match(full_text):
+            if allow_auto_escalate and self.thinker_adapter is not None and _ESCALATE_PATTERN.match(full_text):
                 use_thinker = True
             else:
                 if not streaming_started and buffer:
@@ -426,11 +454,7 @@ class CognitionCore:
                 )
 
         if use_thinker and self.thinker_adapter is not None:
-            thinker_prompt = (
-                base_prompt + THINKER_SUBCONSCIOUS_ADDENDUM
-                if self.subconscious_adapter is not None
-                else base_prompt
-            )
+            thinker_prompt = base_prompt
             t_chunks: list[str] = []
             for token in self.thinker_adapter.generate_stream(
                 system_prompt=thinker_prompt,
@@ -440,14 +464,8 @@ class CognitionCore:
                 t_chunks.append(token)
                 on_chunk(token)
             raw_text = "".join(t_chunks).strip()
-            instructions = _SUBCONSCIOUS_PATTERN.findall(raw_text)
-            for instr in instructions:
-                cleaned_instr = instr.strip()
-                if cleaned_instr:
-                    self.subconscious_queue.append(cleaned_instr)
-            visible_text = _SUBCONSCIOUS_PATTERN.sub("", raw_text).strip()
             response = EngineResponse(
-                text=visible_text or raw_text,
+                text=raw_text,
                 provider=self.thinker_adapter.provider_name,
                 model=self.thinker_adapter.model_name,
             )

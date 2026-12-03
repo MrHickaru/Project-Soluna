@@ -171,7 +171,30 @@ class GenesisGUI:
             pady=4,
             cursor="hand2",
         )
-        self.attach_btn.pack(side=tk.LEFT, padx=(0, 8))
+        self.attach_btn.pack(side=tk.LEFT, padx=(0, 6))
+
+        self.mode_var = tk.StringVar(value="Instant")
+        self.mode_menu = tk.OptionMenu(input_row, self.mode_var, "Instant", "Thinking", "Image")
+        self.mode_menu.configure(
+            bg=BG_INPUT,
+            fg=FG_TEXT,
+            activebackground="#32364a",
+            activeforeground="#ffffff",
+            highlightthickness=0,
+            relief=tk.FLAT,
+            font=("Segoe UI", 9),
+            padx=8,
+            pady=6,
+            cursor="hand2",
+        )
+        self.mode_menu["menu"].configure(
+            bg=BG_PANEL,
+            fg=FG_TEXT,
+            activebackground=ACCENT,
+            activeforeground="#ffffff",
+            font=("Segoe UI", 10),
+        )
+        self.mode_menu.pack(side=tk.LEFT, padx=(0, 8))
 
         self.entry = tk.Entry(
             input_row,
@@ -257,17 +280,29 @@ class GenesisGUI:
         if not text:
             return
 
+        mode = self.mode_var.get()
         attached = self._attached_image
         self._clear_attachment()
         self.entry.delete(0, tk.END)
         user_display = f"{text}\n[Attached: {attached.name}]" if attached else text
         self._append_text("You", user_display, "user")
-        self._set_busy(True, "Thinking...")
-        self._stream_header_written = False
 
-        prompt_for_model = (
-            f"{text}\n\n[Creator attached photo: {attached.name}]" if attached else text
-        )
+        if mode == "Image":
+            self._set_busy(True, "Generating image...")
+
+            def image_worker() -> None:
+                try:
+                    img_path = self.core.generate_or_edit_image(text, attached_image=attached)
+                    self.root.after(0, self._handle_image_done, img_path, None)
+                except Exception as exc:  # noqa: BLE001
+                    self.root.after(0, self._handle_image_done, None, str(exc))
+
+            threading.Thread(target=image_worker, daemon=True).start()
+            return
+
+        use_thinking = mode == "Thinking"
+        self._set_busy(True, "Thinking deeply..." if use_thinking else "Replying...")
+        self._stream_header_written = False
 
         def on_chunk(chunk: str) -> None:
             self.root.after(0, self._append_stream_chunk, chunk)
@@ -275,25 +310,24 @@ class GenesisGUI:
         def worker() -> None:
             try:
                 response = self.core.respond_stream(
-                    prompt_for_model,
+                    text,
                     on_chunk=on_chunk,
                     temperature=self.config.temperature,
+                    force_thinker=use_thinking,
+                    allow_auto_escalate=False,
                 )
-                generated_img: Path | None = None
-                img_error: str | None = None
-                if self.core.image_client is not None:
-                    try:
-                        _, generated_img = self.core.process_image_tags(
-                            response.text,
-                            attached_image=attached,
-                        )
-                    except Exception as img_exc:  # noqa: BLE001
-                        img_error = str(img_exc)
-                self.root.after(0, self._handle_stream_done, response.text, generated_img, img_error, None)
+                self.root.after(0, self._handle_stream_done, response.text, None, None, None)
             except Exception as exc:  # noqa: BLE001
                 self.root.after(0, self._handle_stream_done, None, None, None, str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _handle_image_done(self, image_path: Path | None, error_text: str | None) -> None:
+        self._set_busy(False)
+        if error_text:
+            self._append_system(f"[Image Engine] {error_text}")
+        elif image_path is not None:
+            self._embed_image(image_path)
 
     def _append_stream_chunk(self, chunk: str) -> None:
         self.chat_box.configure(state=tk.NORMAL)
