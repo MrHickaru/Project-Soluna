@@ -581,10 +581,6 @@ def run_gui(project_root: Path | None = None) -> int:
         root.destroy()
         return 1
 
-    if config.provider == "ollama":
-        ensure_ollama_running(config.ollama_base_url)
-
-    ensure_comfyui_running(config.comfyui_base_url)
     comfy_client = ComfyUIClient(
         base_url=config.comfyui_base_url,
         checkpoint=config.comfyui_checkpoint,
@@ -597,8 +593,16 @@ def run_gui(project_root: Path | None = None) -> int:
         subconscious_adapter=subconscious_adapter,
         personality_store=PersonalityStore(config.personality_path),
         shared_observer=SharedFolderObserver(config.data_dir / "shared"),
-        image_client=comfy_client if comfy_client.is_reachable() else None,
+        image_client=comfy_client if comfy_client.is_reachable(timeout=0.4) else None,
         generated_dir=config.data_dir / "generated",
     )
+
+    def _warmup_local_services() -> None:
+        if config.provider == "ollama":
+            ensure_ollama_running(config.ollama_base_url)
+        if core.image_client is None and ensure_comfyui_running(config.comfyui_base_url):
+            core.image_client = comfy_client
+
+    threading.Thread(target=_warmup_local_services, daemon=True).start()
     app = GenesisGUI(core=core, config=config)
     return app.run()
