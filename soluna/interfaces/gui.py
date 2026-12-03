@@ -1,12 +1,15 @@
-"""Clickable desktop GUI for Project Soluna using Python's built-in tkinter."""
+"""Modern dark desktop GUI for Project Soluna using Python's built-in tkinter."""
 
 from __future__ import annotations
 
+import ctypes
 import json
+import shutil
+import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, scrolledtext, simpledialog
+from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
 from soluna import __stage__, __stage_label__, __version__
 from soluna.cognition.core import CognitionCore
@@ -22,17 +25,44 @@ from soluna.perception.shared_folder import SharedFolderObserver
 from soluna.personality.store import PersonalityStore
 
 
-BG_DARK = "#121318"
-BG_PANEL = "#1b1d26"
-BG_INPUT = "#242736"
-FG_TEXT = "#e8eaf0"
-FG_MUTED = "#9aa0b4"
+# Modern Obsidian & Soft-Violet Palette
+BG_APP = "#0d0f14"
+BG_HEADER = "#11141c"
+BG_CARD = "#151822"
+BG_INPUT_DOCK = "#181c28"
+BG_CONTROL = "#202536"
+BG_CONTROL_HOVER = "#2a3046"
+BORDER_SUBTLE = "#232838"
+BORDER_FOCUS = "#7c6af7"
+
+FG_PRIMARY = "#edf0f7"
+FG_SECONDARY = "#98a2b8"
+FG_MUTED = "#667085"
+
 ACCENT = "#7c6af7"
-ACCENT_USER = "#5ec2b7"
+ACCENT_HOVER = "#9182ff"
+ACCENT_USER = "#4fd1c5"
+STATUS_READY = "#34d399"
+STATUS_THINK = "#a78bfa"
+STATUS_IMAGE = "#fbbf24"
+
+
+def _apply_windows_dark_titlebar(root: tk.Tk) -> None:
+    """Enable native Windows 10/11 dark title bar (no ugly white chrome)."""
+    if sys.platform != "win32":
+        return
+    try:
+        root.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        value = ctypes.c_int(1)
+        # DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Win11/modern Win10, 19 on older Win10)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(value), ctypes.sizeof(value))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 class GenesisGUI:
-    """Local desktop window on top of CognitionCore."""
+    """Sleek local desktop window on top of CognitionCore."""
 
     def __init__(self, core: CognitionCore, config: SolunaConfig) -> None:
         self.core = core
@@ -40,53 +70,100 @@ class GenesisGUI:
         self._busy = False
         self._attached_image: Path | None = None
         self._tk_images: list[tk.PhotoImage] = []
+        self._pulse_step = 0
+        self._pulse_mode = "ready"  # "ready" | "thinking" | "image"
+        self._stream_header_written = False
 
         self.root = tk.Tk()
-        self.root.title(f"Project Soluna v{__version__} — {core.identity.display_name}")
-        self.root.geometry("980x680")
-        self.root.minsize(760, 520)
-        self.root.configure(bg=BG_DARK)
+        self.root.title(f"Soluna — {core.identity.display_name}")
+        self.root.geometry("980x720")
+        self.root.minsize(720, 520)
+        self.root.configure(bg=BG_APP)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
+        self._configure_styles()
         self._build_layout()
+        _apply_windows_dark_titlebar(self.root)
+
         self._append_system(
-            f"Project Soluna v{__version__} (Stage {__stage__}: {__stage_label__})\n"
-            f"Engine: {core.adapter.provider_name} / {core.adapter.model_name}  |  "
+            f"Soluna v{__version__}  ·  {core.adapter.model_name}  ·  "
             f"Last spoke: {core.elapsed_since_last_session()}"
         )
+        self._animate_status_pulse()
+
+    def _configure_styles(self) -> None:
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(
+            "Soluna.Vertical.TScrollbar",
+            gripcount=0,
+            background=BG_CONTROL,
+            darkcolor=BG_APP,
+            lightcolor=BG_APP,
+            troughcolor=BG_APP,
+            bordercolor=BG_APP,
+            arrowcolor=BG_APP,
+            relief="flat",
+            width=8,
+        )
+        style.map(
+            "Soluna.Vertical.TScrollbar",
+            background=[("active", BORDER_FOCUS), ("hover", BG_CONTROL_HOVER)],
+        )
+
+    def _bind_hover(self, widget: tk.Widget, normal_bg: str, hover_bg: str) -> None:
+        widget.bind("<Enter>", lambda _e: widget.configure(bg=hover_bg))
+        widget.bind("<Leave>", lambda _e: widget.configure(bg=normal_bg))
 
     def _build_layout(self) -> None:
-        # Top Header
-        header = tk.Frame(self.root, bg=BG_PANEL, padx=14, pady=10)
-        header.pack(fill=tk.X)
+        # ── Top Header ────────────────────────────────────────────────────────
+        header_wrap = tk.Frame(self.root, bg=BORDER_SUBTLE, pady=0)
+        header_wrap.pack(fill=tk.X)
+
+        header = tk.Frame(header_wrap, bg=BG_HEADER, padx=20, pady=12)
+        header.pack(fill=tk.X, pady=(0, 1))
+
+        # Left: Breathing status dot + Entity Title
+        left_hdr = tk.Frame(header, bg=BG_HEADER)
+        left_hdr.pack(side=tk.LEFT)
+
+        self.status_dot = tk.Canvas(
+            left_hdr, width=12, height=12, bg=BG_HEADER, highlightthickness=0
+        )
+        self.status_dot.pack(side=tk.LEFT, padx=(0, 10), pady=2)
+        self._dot_id = self.status_dot.create_oval(2, 2, 10, 10, fill=STATUS_READY, outline="")
 
         self.title_label = tk.Label(
-            header,
+            left_hdr,
             text=self.core.identity.display_name,
-            bg=BG_PANEL,
-            fg=FG_TEXT,
-            font=("Segoe UI", 14, "bold"),
+            bg=BG_HEADER,
+            fg=FG_PRIMARY,
+            font=("Segoe UI Semibold", 13),
         )
         self.title_label.pack(side=tk.LEFT)
 
+        # Right: Subtle Advanced menu + Status pill
         self.advanced_btn = tk.Menubutton(
             header,
             text="Advanced ▾",
-            bg=BG_PANEL,
+            bg=BG_HEADER,
             fg=FG_MUTED,
-            activebackground=BG_INPUT,
-            activeforeground=FG_TEXT,
+            activebackground=BG_CONTROL,
+            activeforeground=FG_PRIMARY,
             relief=tk.FLAT,
             font=("Segoe UI", 9),
-            padx=8,
-            pady=2,
+            padx=10,
+            pady=4,
             cursor="hand2",
         )
         self.advanced_menu = tk.Menu(
             self.advanced_btn,
             tearoff=0,
-            bg=BG_PANEL,
-            fg=FG_TEXT,
+            bg=BG_CARD,
+            fg=FG_PRIMARY,
             activebackground=ACCENT,
             activeforeground="#ffffff",
             relief=tk.FLAT,
@@ -94,147 +171,237 @@ class GenesisGUI:
         )
         self.advanced_menu.add_command(label="Clear All Memory...", command=self._clear_all_memory)
         self.advanced_btn.configure(menu=self.advanced_menu)
-        self.advanced_btn.pack(side=tk.RIGHT, padx=(10, 0))
+        self.advanced_btn.pack(side=tk.RIGHT, padx=(8, 0))
+        self._bind_hover(self.advanced_btn, BG_HEADER, BG_CONTROL)
 
         self.status_label = tk.Label(
             header,
-            text=f"Stage {__stage__}  |  {self.core.adapter.provider_name}/{self.core.adapter.model_name}",
-            bg=BG_PANEL,
-            fg=FG_MUTED,
-            font=("Segoe UI", 10),
+            text=f"{self.core.adapter.model_name}",
+            bg=BG_CARD,
+            fg=FG_SECONDARY,
+            font=("Segoe UI", 9),
+            padx=10,
+            pady=3,
         )
         self.status_label.pack(side=tk.RIGHT)
 
-        # Main Body (Chat Interface)
-        body = tk.Frame(self.root, bg=BG_DARK)
-        body.pack(fill=tk.BOTH, expand=True, padx=12, pady=10)
+        # ── Main Chat Canvas ──────────────────────────────────────────────────
+        chat_container = tk.Frame(self.root, bg=BG_APP)
+        chat_container.pack(fill=tk.BOTH, expand=True, padx=24, pady=(14, 8))
 
-        chat_frame = tk.Frame(body, bg=BG_DARK)
-        chat_frame.pack(fill=tk.BOTH, expand=True)
-
-        self.chat_box = scrolledtext.ScrolledText(
-            chat_frame,
+        self.chat_box = tk.Text(
+            chat_container,
             wrap=tk.WORD,
-            bg=BG_PANEL,
-            fg=FG_TEXT,
-            insertbackground=FG_TEXT,
+            bg=BG_APP,
+            fg=FG_PRIMARY,
+            insertbackground=FG_PRIMARY,
+            selectbackground=ACCENT,
+            selectforeground="#ffffff",
             font=("Segoe UI", 11),
             relief=tk.FLAT,
-            padx=12,
-            pady=12,
+            borderwidth=0,
+            highlightthickness=0,
+            padx=8,
+            pady=8,
+            spacing1=3,
+            spacing2=3,
+            spacing3=6,
             state=tk.DISABLED,
         )
-        self.chat_box.pack(fill=tk.BOTH, expand=True)
-        self.chat_box.tag_config("user", foreground=ACCENT_USER, font=("Segoe UI", 11, "bold"))
-        self.chat_box.tag_config("assistant", foreground=ACCENT, font=("Segoe UI", 11, "bold"))
-        self.chat_box.tag_config("system", foreground=FG_MUTED, font=("Segoe UI", 9, "italic"))
+        scrollbar = ttk.Scrollbar(
+            chat_container,
+            orient=tk.VERTICAL,
+            command=self.chat_box.yview,
+            style="Soluna.Vertical.TScrollbar",
+        )
+        self.chat_box.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
+        self.chat_box.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # Attachment indicator row (hidden until an image is attached)
-        self.attach_bar = tk.Frame(chat_frame, bg=BG_DARK)
+        self.chat_box.tag_config(
+            "user_name",
+            foreground=ACCENT_USER,
+            font=("Segoe UI Semibold", 10),
+            spacing1=10,
+        )
+        self.chat_box.tag_config(
+            "user_body",
+            foreground=FG_PRIMARY,
+            font=("Segoe UI", 11),
+            lmargin1=10,
+            lmargin2=10,
+            rmargin=10,
+            background="#131924",
+            spacing3=10,
+        )
+        self.chat_box.tag_config(
+            "assistant_name",
+            foreground=ACCENT_HOVER,
+            font=("Segoe UI Semibold", 10),
+            spacing1=10,
+        )
+        self.chat_box.tag_config(
+            "assistant_body",
+            foreground=FG_PRIMARY,
+            font=("Segoe UI", 11),
+            lmargin1=10,
+            lmargin2=10,
+            rmargin=10,
+            spacing3=10,
+        )
+        self.chat_box.tag_config(
+            "system",
+            foreground=FG_MUTED,
+            font=("Segoe UI", 9, "italic"),
+            justify=tk.CENTER,
+            spacing1=6,
+            spacing3=8,
+        )
+
+        # ── Bottom Floating Input Dock ────────────────────────────────────────
+        dock_outer = tk.Frame(self.root, bg=BG_APP, padx=24, pady=14)
+        dock_outer.pack(fill=tk.X)
+
+        # Attachment pill (hidden until a photo is attached)
+        self.attach_bar = tk.Frame(dock_outer, bg=BG_APP)
         self.attach_label = tk.Label(
             self.attach_bar,
             text="",
-            bg=BG_DARK,
+            bg=BG_CONTROL,
             fg=ACCENT_USER,
             font=("Segoe UI", 9),
+            padx=10,
+            pady=3,
         )
         self.attach_label.pack(side=tk.LEFT)
         self.attach_clear_btn = tk.Button(
             self.attach_bar,
             text="×",
             command=self._clear_attachment,
-            bg=BG_DARK,
-            fg=FG_MUTED,
-            activebackground=BG_DARK,
-            activeforeground=FG_TEXT,
+            bg=BG_CONTROL,
+            fg=FG_SECONDARY,
+            activebackground=BG_CONTROL_HOVER,
+            activeforeground=FG_PRIMARY,
             relief=tk.FLAT,
             font=("Segoe UI", 9, "bold"),
+            padx=6,
+            pady=2,
             cursor="hand2",
         )
-        self.attach_clear_btn.pack(side=tk.LEFT, padx=(4, 0))
+        self.attach_clear_btn.pack(side=tk.LEFT, padx=(2, 0))
 
-        # Input Row
-        input_row = tk.Frame(chat_frame, bg=BG_DARK, pady=8)
-        input_row.pack(fill=tk.X)
+        # Focus-ring border wrapper around the input dock
+        self.dock_border = tk.Frame(dock_outer, bg=BORDER_SUBTLE, padx=1, pady=1)
+        self.dock_border.pack(fill=tk.X)
+
+        dock_inner = tk.Frame(self.dock_border, bg=BG_INPUT_DOCK, padx=10, pady=8)
+        dock_inner.pack(fill=tk.X)
 
         self.attach_btn = tk.Button(
-            input_row,
+            dock_inner,
             text="+",
             command=self._pick_image,
-            bg=BG_INPUT,
-            fg=FG_TEXT,
-            activebackground="#32364a",
+            bg=BG_CONTROL,
+            fg=FG_PRIMARY,
+            activebackground=BG_CONTROL_HOVER,
             activeforeground="#ffffff",
             relief=tk.FLAT,
             font=("Segoe UI", 12, "bold"),
-            padx=12,
-            pady=4,
+            padx=10,
+            pady=2,
             cursor="hand2",
         )
-        self.attach_btn.pack(side=tk.LEFT, padx=(0, 6))
+        self.attach_btn.pack(side=tk.LEFT, padx=(0, 8))
+        self._bind_hover(self.attach_btn, BG_CONTROL, BG_CONTROL_HOVER)
 
         self.mode_var = tk.StringVar(value="Instant")
-        self.mode_menu = tk.OptionMenu(input_row, self.mode_var, "Instant", "Thinking", "Image")
+        self.mode_menu = tk.OptionMenu(dock_inner, self.mode_var, "Instant", "Thinking", "Image")
         self.mode_menu.configure(
-            bg=BG_INPUT,
-            fg=FG_TEXT,
-            activebackground="#32364a",
-            activeforeground="#ffffff",
+            bg=BG_CONTROL,
+            fg=FG_SECONDARY,
+            activebackground=BG_CONTROL_HOVER,
+            activeforeground=FG_PRIMARY,
             highlightthickness=0,
             relief=tk.FLAT,
-            font=("Segoe UI", 9),
-            padx=8,
-            pady=6,
+            font=("Segoe UI Semibold", 9),
+            padx=10,
+            pady=5,
             cursor="hand2",
         )
         self.mode_menu["menu"].configure(
-            bg=BG_PANEL,
-            fg=FG_TEXT,
+            bg=BG_CARD,
+            fg=FG_PRIMARY,
             activebackground=ACCENT,
             activeforeground="#ffffff",
             font=("Segoe UI", 10),
         )
-        self.mode_menu.pack(side=tk.LEFT, padx=(0, 8))
+        self.mode_menu.pack(side=tk.LEFT, padx=(0, 10))
+        self._bind_hover(self.mode_menu, BG_CONTROL, BG_CONTROL_HOVER)
 
         self.entry = tk.Entry(
-            input_row,
-            bg=BG_INPUT,
-            fg=FG_TEXT,
-            insertbackground=FG_TEXT,
+            dock_inner,
+            bg=BG_INPUT_DOCK,
+            fg=FG_PRIMARY,
+            insertbackground=ACCENT_HOVER,
+            selectbackground=ACCENT,
+            selectforeground="#ffffff",
             font=("Segoe UI", 11),
             relief=tk.FLAT,
+            borderwidth=0,
+            highlightthickness=0,
         )
-        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=8, padx=(0, 8))
+        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=6, padx=(4, 10))
         self.entry.bind("<Return>", lambda _event: self._on_send())
+        self.entry.bind("<FocusIn>", lambda _e: self.dock_border.configure(bg=BORDER_FOCUS))
+        self.entry.bind("<FocusOut>", lambda _e: self.dock_border.configure(bg=BORDER_SUBTLE))
         self.entry.focus_set()
 
         self.send_btn = tk.Button(
-            input_row,
-            text="Send",
+            dock_inner,
+            text="↑",
             command=self._on_send,
             bg=ACCENT,
             fg="#ffffff",
-            activebackground="#6756e8",
+            activebackground=ACCENT_HOVER,
             activeforeground="#ffffff",
             relief=tk.FLAT,
-            font=("Segoe UI", 10, "bold"),
-            padx=18,
-            pady=6,
+            font=("Segoe UI", 12, "bold"),
+            padx=14,
+            pady=2,
             cursor="hand2",
         )
         self.send_btn.pack(side=tk.RIGHT)
+        self._bind_hover(self.send_btn, ACCENT, ACCENT_HOVER)
 
-    def _append_text(self, prefix: str, body: str, tag: str) -> None:
+    def _animate_status_pulse(self) -> None:
+        """Smooth breathing dot animation in the header."""
+        self._pulse_step = (self._pulse_step + 1) % 20
+        palettes = {
+            "ready": [STATUS_READY, "#2dd4bf", "#10b981", "#2dd4bf"],
+            "thinking": [STATUS_THINK, "#c4b5fd", "#7c6af7", "#c4b5fd"],
+            "image": [STATUS_IMAGE, "#fde68a", "#f59e0b", "#fde68a"],
+        }
+        colors = palettes.get(self._pulse_mode, palettes["ready"])
+        color = colors[(self._pulse_step // 5) % len(colors)]
+        try:
+            self.status_dot.itemconfig(self._dot_id, fill=color)
+            self.root.after(180, self._animate_status_pulse)
+        except tk.TclError:
+            pass
+
+    def _append_text(self, prefix: str, body: str, role: str) -> None:
         self.chat_box.configure(state=tk.NORMAL)
+        name_tag = "user_name" if role == "user" else "assistant_name"
+        body_tag = "user_body" if role == "user" else "assistant_body"
         if prefix:
-            self.chat_box.insert(tk.END, f"{prefix}\n", tag)
-        self.chat_box.insert(tk.END, f"{body}\n\n")
+            self.chat_box.insert(tk.END, f"{prefix}\n", name_tag)
+        self.chat_box.insert(tk.END, f"{body}\n\n", body_tag)
         self.chat_box.see(tk.END)
         self.chat_box.configure(state=tk.DISABLED)
 
     def _append_system(self, text: str) -> None:
         self.chat_box.configure(state=tk.NORMAL)
-        self.chat_box.insert(tk.END, f"{text}\n\n", "system")
+        self.chat_box.insert(tk.END, f"{text}\n", "system")
         self.chat_box.see(tk.END)
         self.chat_box.configure(state=tk.DISABLED)
 
@@ -248,8 +415,9 @@ class GenesisGUI:
         )
         if selected:
             self._attached_image = Path(selected)
-            self.attach_label.configure(text=f"Attached photo: {self._attached_image.name}")
-            self.attach_bar.pack(fill=tk.X, before=self.entry.master)
+            self.attach_label.configure(text=f"Photo: {self._attached_image.name}")
+            self.attach_bar.pack(fill=tk.X, pady=(0, 6), before=self.dock_border)
+            self.mode_var.set("Image")
 
     def _clear_attachment(self) -> None:
         self._attached_image = None
@@ -259,19 +427,19 @@ class GenesisGUI:
         """Display a generated/edited PNG inline in the chat window."""
         try:
             img = tk.PhotoImage(file=str(image_path))
-            # Downscale large images so they fit comfortably in chat.
-            max_w = 420
+            max_w = 460
             if img.width() > max_w:
                 factor = max(2, img.width() // max_w)
                 img = img.subsample(factor, factor)
             self._tk_images.append(img)
             self.chat_box.configure(state=tk.NORMAL)
+            self.chat_box.insert(tk.END, f"{self.core.identity.display_name}\n", "assistant_name")
             self.chat_box.image_create(tk.END, image=img)
-            self.chat_box.insert(tk.END, f"\n[Saved to {image_path}]\n\n", "system")
+            self.chat_box.insert(tk.END, f"\nSaved to {image_path}\n\n", "system")
             self.chat_box.see(tk.END)
             self.chat_box.configure(state=tk.DISABLED)
         except Exception:  # noqa: BLE001
-            self._append_system(f"[Image saved to {image_path}]")
+            self._append_system(f"Image saved to {image_path}")
 
     def _on_send(self) -> None:
         if self._busy:
@@ -288,6 +456,7 @@ class GenesisGUI:
         self._append_text("You", user_display, "user")
 
         if mode == "Image":
+            self._pulse_mode = "image"
             self._set_busy(True, "Generating image...")
 
             def image_worker() -> None:
@@ -301,6 +470,7 @@ class GenesisGUI:
             return
 
         use_thinking = mode == "Thinking"
+        self._pulse_mode = "thinking"
         self._set_busy(True, "Thinking deeply..." if use_thinking else "Replying...")
         self._stream_header_written = False
 
@@ -323,6 +493,7 @@ class GenesisGUI:
         threading.Thread(target=worker, daemon=True).start()
 
     def _handle_image_done(self, image_path: Path | None, error_text: str | None) -> None:
+        self._pulse_mode = "ready"
         self._set_busy(False)
         if error_text:
             self._append_system(f"[Image Engine] {error_text}")
@@ -332,9 +503,9 @@ class GenesisGUI:
     def _append_stream_chunk(self, chunk: str) -> None:
         self.chat_box.configure(state=tk.NORMAL)
         if not self._stream_header_written:
-            self.chat_box.insert(tk.END, f"{self.core.identity.display_name}\n", "assistant")
+            self.chat_box.insert(tk.END, f"{self.core.identity.display_name}\n", "assistant_name")
             self._stream_header_written = True
-        self.chat_box.insert(tk.END, chunk)
+        self.chat_box.insert(tk.END, chunk, "assistant_body")
         self.chat_box.see(tk.END)
         self.chat_box.configure(state=tk.DISABLED)
 
@@ -345,6 +516,7 @@ class GenesisGUI:
         img_error: str | None,
         error_text: str | None,
     ) -> None:
+        self._pulse_mode = "ready"
         self._set_busy(False)
         if error_text:
             self._append_system(f"[Engine Error] {error_text}")
@@ -367,175 +539,10 @@ class GenesisGUI:
         self.send_btn.configure(state=state)
         self.entry.configure(state=state)
         if status_note:
-            self.status_label.configure(text=status_note)
+            self.status_label.configure(text=status_note, fg=ACCENT_HOVER)
         else:
-            self.status_label.configure(
-                text=f"Stage {__stage__}  |  {self.core.adapter.provider_name}/{self.core.adapter.model_name}"
-            )
+            self.status_label.configure(text=f"{self.core.adapter.model_name}", fg=FG_SECONDARY)
             self.entry.focus_set()
-
-    def _open_set_name(self) -> None:
-        new_name = simpledialog.askstring(
-            "Set Name",
-            "Enter her permanent name (saved to data/identity.json):",
-            parent=self.root,
-        )
-        if new_name and new_name.strip():
-            updated = self.core.set_name(new_name.strip())
-            self.title_label.configure(text=updated.display_name)
-            self.root.title(f"Project Soluna v{__version__} — {updated.display_name}")
-            self._append_system(f"Name permanently updated to: {updated.display_name}")
-
-    def _open_personality(self) -> None:
-        win = tk.Toplevel(self.root)
-        win.title("Personality (data/personality.json)")
-        win.geometry("500x520")
-        win.configure(bg=BG_DARK)
-
-        personality = self.core.personality
-        if not personality:
-            tk.Label(win, text="Personality module not loaded.", bg=BG_DARK, fg=FG_TEXT).pack(pady=20)
-            return
-
-        tk.Label(
-            win,
-            text="Adjust Trait Weights (0.0 = low, 0.5 = balanced, 1.0 = high)",
-            bg=BG_DARK,
-            fg=FG_TEXT,
-            font=("Segoe UI", 10, "bold"),
-        ).pack(pady=(12, 6))
-
-        sliders: dict[str, tk.DoubleVar] = {}
-        for trait, value in sorted(personality.traits.items()):
-            row = tk.Frame(win, bg=BG_DARK, padx=16, pady=3)
-            row.pack(fill=tk.X)
-            tk.Label(row, text=trait, width=18, anchor=tk.W, bg=BG_DARK, fg=FG_TEXT).pack(side=tk.LEFT)
-            var = tk.DoubleVar(value=value)
-            sliders[trait] = var
-            tk.Scale(
-                row,
-                from_=0.0,
-                to=1.0,
-                resolution=0.05,
-                orient=tk.HORIZONTAL,
-                variable=var,
-                bg=BG_DARK,
-                fg=FG_TEXT,
-                highlightthickness=0,
-                troughcolor=BG_INPUT,
-            ).pack(side=tk.RIGHT, fill=tk.X, expand=True)
-
-        def save_traits() -> None:
-            for t_name, var in sliders.items():
-                if round(var.get(), 2) != round(self.core.personality.traits.get(t_name, 0.5), 2):
-                    self.core.set_trait(t_name, var.get(), reason="GUI slider adjustment")
-            self._append_system("Updated personality traits in data/personality.json.")
-            win.destroy()
-
-        tk.Button(
-            win,
-            text="Save Trait Weights",
-            command=save_traits,
-            bg=ACCENT,
-            fg="#ffffff",
-            relief=tk.FLAT,
-            padx=14,
-            pady=6,
-        ).pack(pady=10)
-
-        details = scrolledtext.ScrolledText(
-            win, bg=BG_PANEL, fg=FG_TEXT, font=("Consolas", 9), height=10, relief=tk.FLAT
-        )
-        details.pack(fill=tk.BOTH, expand=True, padx=12, pady=(4, 12))
-        details.insert(tk.END, json.dumps(personality.to_dict(), indent=2))
-        details.configure(state=tk.DISABLED)
-
-    def _open_facts(self) -> None:
-        win = tk.Toplevel(self.root)
-        win.title("Long-Term Structured Memory (Facts)")
-        win.geometry("620x460")
-        win.configure(bg=BG_DARK)
-
-        listbox = tk.Listbox(
-            win, bg=BG_PANEL, fg=FG_TEXT, font=("Segoe UI", 10), selectbackground=ACCENT, relief=tk.FLAT
-        )
-        listbox.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
-
-        fact_ids: list[int] = []
-
-        def refresh() -> None:
-            listbox.delete(0, tk.END)
-            fact_ids.clear()
-            for fact in self.core.list_facts():
-                fact_ids.append(fact.id)
-                listbox.insert(tk.END, f"#{fact.id} [{fact.category}] {fact.content}")
-
-        def add_manual_fact() -> None:
-            text = simpledialog.askstring("Add Fact", "Enter a concrete fact to remember:", parent=win)
-            if text and text.strip():
-                self.core.add_fact("creator", text.strip())
-                refresh()
-
-        def delete_selected() -> None:
-            sel = listbox.curselection()
-            if not sel:
-                return
-            fid = fact_ids[sel[0]]
-            self.core.delete_fact(fid)
-            refresh()
-
-        btn_row = tk.Frame(win, bg=BG_DARK)
-        btn_row.pack(fill=tk.X, padx=12, pady=(0, 12))
-        tk.Button(btn_row, text="Add Fact", command=add_manual_fact, bg=ACCENT, fg="#fff", relief=tk.FLAT, padx=12, pady=5).pack(side=tk.LEFT)
-        tk.Button(btn_row, text="Delete Selected", command=delete_selected, bg="#b94a48", fg="#fff", relief=tk.FLAT, padx=12, pady=5).pack(side=tk.RIGHT)
-        refresh()
-
-    def _open_history(self) -> None:
-        summaries = self.core.memory_store.get_recent_summaries(limit=20)
-        lines = [
-            f"[{s.session_started_at} | {s.session_id}]\n{s.summary}\n" for s in summaries
-        ] or ["(No past session summaries saved yet.)"]
-        self._show_text_window("Past Session Summaries", "\n".join(lines))
-
-    def _open_prompt(self) -> None:
-        self._show_text_window("Current System Prompt", self.core.current_system_prompt())
-
-    def _show_text_window(self, title: str, content: str) -> None:
-        win = tk.Toplevel(self.root)
-        win.title(title)
-        win.geometry("700x520")
-        win.configure(bg=BG_DARK)
-        box = scrolledtext.ScrolledText(win, wrap=tk.WORD, bg=BG_PANEL, fg=FG_TEXT, font=("Consolas", 10), relief=tk.FLAT, padx=10, pady=10)
-        box.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-        box.insert(tk.END, content)
-        box.configure(state=tk.DISABLED)
-
-    def _run_subconscious(self) -> None:
-        if self._busy:
-            return
-        self._set_busy(True, "Running subconscious reflection...")
-
-        def worker() -> None:
-            try:
-                result = self.core.reflect_on_session()
-                msg = (
-                    f"Subconscious reflection complete: "
-                    f"{result.facts_added} fact(s), {result.interests_added} interest(s), "
-                    f"{result.preferences_added} preference(s) learned."
-                )
-                self.root.after(0, self._finish_subconscious, msg)
-            except Exception as exc:  # noqa: BLE001
-                self.root.after(0, self._finish_subconscious, f"[Subconscious Error] {exc}")
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _finish_subconscious(self, message: str) -> None:
-        self._set_busy(False)
-        self._append_system(message)
-
-    def _do_backup(self) -> None:
-        backup_path = create_data_backup(self.config.data_dir, self.config.backups_dir)
-        messagebox.showinfo("Backup Created", f"Backup saved to:\n{backup_path}", parent=self.root)
 
     def _clear_all_memory(self) -> None:
         """Two-step guarded wipe of all conversations, facts, personality, and generated images."""
@@ -561,8 +568,6 @@ class GenesisGUI:
             messagebox.showinfo("Cancelled", "Memory wipe cancelled.", parent=self.root)
             return
 
-        import shutil as _shutil
-
         self.core.close()
         for target in (
             self.config.memory_db_path,
@@ -575,7 +580,7 @@ class GenesisGUI:
                 target.unlink(missing_ok=True)
         generated_dir = self.config.data_dir / "generated"
         if generated_dir.exists():
-            _shutil.rmtree(generated_dir, ignore_errors=True)
+            shutil.rmtree(generated_dir, ignore_errors=True)
 
         messagebox.showinfo(
             "Memory Cleared",
@@ -588,8 +593,6 @@ class GenesisGUI:
         if self._busy:
             return
         self._busy = True
-        # Hide & close the window immediately so exit feels instant;
-        # finish reflection + VRAM unload quietly in a background thread.
         self.root.withdraw()
         self.root.destroy()
 
