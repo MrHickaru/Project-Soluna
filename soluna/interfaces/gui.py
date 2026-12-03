@@ -185,82 +185,9 @@ class GenesisGUI:
         )
         self.status_label.pack(side=tk.RIGHT)
 
-        # ── Main Chat Canvas ──────────────────────────────────────────────────
-        chat_container = tk.Frame(self.root, bg=BG_APP)
-        chat_container.pack(fill=tk.BOTH, expand=True, padx=24, pady=(14, 8))
-
-        self.chat_box = tk.Text(
-            chat_container,
-            wrap=tk.WORD,
-            bg=BG_APP,
-            fg=FG_PRIMARY,
-            insertbackground=FG_PRIMARY,
-            selectbackground=ACCENT,
-            selectforeground="#ffffff",
-            font=("Segoe UI", 11),
-            relief=tk.FLAT,
-            borderwidth=0,
-            highlightthickness=0,
-            padx=8,
-            pady=8,
-            spacing1=3,
-            spacing2=3,
-            spacing3=6,
-            state=tk.DISABLED,
-        )
-        scrollbar = ttk.Scrollbar(
-            chat_container,
-            orient=tk.VERTICAL,
-            command=self.chat_box.yview,
-            style="Soluna.Vertical.TScrollbar",
-        )
-        self.chat_box.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
-        self.chat_box.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        self.chat_box.tag_config(
-            "user_name",
-            foreground=ACCENT_USER,
-            font=("Segoe UI Semibold", 10),
-            spacing1=10,
-        )
-        self.chat_box.tag_config(
-            "user_body",
-            foreground=FG_PRIMARY,
-            font=("Segoe UI", 11),
-            lmargin1=10,
-            lmargin2=10,
-            rmargin=10,
-            background="#131924",
-            spacing3=10,
-        )
-        self.chat_box.tag_config(
-            "assistant_name",
-            foreground=ACCENT_HOVER,
-            font=("Segoe UI Semibold", 10),
-            spacing1=10,
-        )
-        self.chat_box.tag_config(
-            "assistant_body",
-            foreground=FG_PRIMARY,
-            font=("Segoe UI", 11),
-            lmargin1=10,
-            lmargin2=10,
-            rmargin=10,
-            spacing3=10,
-        )
-        self.chat_box.tag_config(
-            "system",
-            foreground=FG_MUTED,
-            font=("Segoe UI", 9, "italic"),
-            justify=tk.CENTER,
-            spacing1=6,
-            spacing3=8,
-        )
-
-        # ── Bottom Floating Input Dock ────────────────────────────────────────
+        # ── Bottom Floating Input Dock (packed BEFORE chat_container so it never gets clipped) ──
         dock_outer = tk.Frame(self.root, bg=BG_APP, padx=24, pady=14)
-        dock_outer.pack(fill=tk.X)
+        dock_outer.pack(side=tk.BOTTOM, fill=tk.X)
 
         # Attachment pill (hidden until a photo is attached)
         self.attach_bar = tk.Frame(dock_outer, bg=BG_APP)
@@ -372,6 +299,79 @@ class GenesisGUI:
         )
         self.send_btn.pack(side=tk.RIGHT)
         self._bind_hover(self.send_btn, ACCENT, ACCENT_HOVER)
+
+        # ── Main Chat Canvas ──────────────────────────────────────────────────
+        chat_container = tk.Frame(self.root, bg=BG_APP)
+        chat_container.pack(fill=tk.BOTH, expand=True, padx=24, pady=(14, 4))
+
+        self.chat_box = tk.Text(
+            chat_container,
+            wrap=tk.WORD,
+            bg=BG_APP,
+            fg=FG_PRIMARY,
+            insertbackground=FG_PRIMARY,
+            selectbackground=ACCENT,
+            selectforeground="#ffffff",
+            font=("Segoe UI", 11),
+            relief=tk.FLAT,
+            borderwidth=0,
+            highlightthickness=0,
+            padx=8,
+            pady=8,
+            spacing1=3,
+            spacing2=3,
+            spacing3=6,
+            state=tk.DISABLED,
+        )
+        scrollbar = ttk.Scrollbar(
+            chat_container,
+            orient=tk.VERTICAL,
+            command=self.chat_box.yview,
+            style="Soluna.Vertical.TScrollbar",
+        )
+        self.chat_box.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
+        self.chat_box.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        self.chat_box.tag_config(
+            "user_name",
+            foreground=ACCENT_USER,
+            font=("Segoe UI Semibold", 10),
+            spacing1=10,
+        )
+        self.chat_box.tag_config(
+            "user_body",
+            foreground=FG_PRIMARY,
+            font=("Segoe UI", 11),
+            lmargin1=10,
+            lmargin2=10,
+            rmargin=10,
+            background="#131924",
+            spacing3=10,
+        )
+        self.chat_box.tag_config(
+            "assistant_name",
+            foreground=ACCENT_HOVER,
+            font=("Segoe UI Semibold", 10),
+            spacing1=10,
+        )
+        self.chat_box.tag_config(
+            "assistant_body",
+            foreground=FG_PRIMARY,
+            font=("Segoe UI", 11),
+            lmargin1=10,
+            lmargin2=10,
+            rmargin=10,
+            spacing3=10,
+        )
+        self.chat_box.tag_config(
+            "system",
+            foreground=FG_MUTED,
+            font=("Segoe UI", 9, "italic"),
+            justify=tk.CENTER,
+            spacing1=6,
+            spacing3=8,
+        )
 
     def _animate_status_pulse(self) -> None:
         """Smooth breathing dot animation in the header."""
